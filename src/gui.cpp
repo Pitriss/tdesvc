@@ -1,6 +1,7 @@
 #include "gui_files.hpp"
 #include <tdeapplication.h>
 #include <tqmetaobject.h>
+#include <private/tqucom_p.h>
 #include <private/tqucomextra_p.h>
 #include <tdecmdlineargs.h>
 #include <tdemainwindow.h>
