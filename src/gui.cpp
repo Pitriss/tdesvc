@@ -1,5 +1,7 @@
 #include "gui_files.hpp"
 #include <tdeapplication.h>
+#include <tqmetaobject.h>
+#include <private/tqucomextra_p.h>
 #include <tdecmdlineargs.h>
 #include <tdemainwindow.h>
 #include <tqcheckbox.h>
