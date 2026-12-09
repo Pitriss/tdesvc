@@ -1,4 +1,4 @@
-# tde-services 0.4.0
+# tde-services 0.4.1
 
 User-level, session-bound service supervisor for Devuan Excalibur / Trinity
 Desktop Environment (TDE). The supervisor and CLI are native C++17 programs
@@ -15,7 +15,7 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j2
 ctest --test-dir build --output-on-failure
 (cd build && cpack -G DEB)
-sudo apt install ./build/tde-services_0.4.0_amd64.deb
+sudo apt install ./build/tde-services_0.4.1_amd64.deb
 ```
 
 On architectures other than amd64 the package suffix changes. Alternatively,
@@ -52,8 +52,24 @@ The default is `$TDEHOME/Autostart` (or `tde-config --localprefix`, then
 absolute directory as the second argument. `tde-services-session remove`
 removes only this managed entry; it does not stop the current supervisor.
 `tde-services-session start` is idempotent and records startup diagnostics in
-`session.log` in the display's state directory (`tdesvc paths`). The daemon can
-also be run directly in the foreground for debugging.
+`session.log` in the display's state directory (`tdesvc paths`). If the
+supervisor is stopping, `start` waits for its daemon lock to be released and
+then starts a replacement. A successful start requires `state=ready`.
+The daemon can also be run directly in the foreground for debugging.
+
+To restart the supervisor safely after upgrading its package:
+
+```sh
+tde-services-session restart
+```
+
+This requests shutdown, waits for service cleanup (up to 40 seconds for the
+old daemon's lock), and starts the new supervisor. If none is running, it
+simply starts one. Only services enabled for autostart are automatically
+started again; manually started services must be started manually. The helper
+refuses to start or restart while the session is saving and does not kill a
+stuck supervisor or delete its lock/socket. `flock` from util-linux is used
+for lock checks. `tdesvc shutdown` itself remains asynchronous.
 
 ## First service
 
@@ -339,7 +355,7 @@ When built with `-DBUILD_GUI=ON`, the package installs the
 - Services that independently register with XSMP may themselves be restored
   by TDE. Disable their own restore/autostart mechanisms to avoid duplicates.
 - No automatic user daemon restart on supervisor crash, dependency graph,
-  ExecStop or DCOP control interface in 0.4.0. These are future
+  ExecStop or DCOP control interface in 0.4.1. These are future
   additions, not silently supported settings. Runtime is Linux-specific.
 
 The automated standalone test checks process supervision and environment.

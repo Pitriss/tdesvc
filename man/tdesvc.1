@@ -1,4 +1,4 @@
-.TH TDESVC 1 "December 9, 2026" "tde-services 0.4.0" "User Commands"
+.TH TDESVC 1 "December 9, 2026" "tde-services 0.4.1" "User Commands"
 .SH NAME
 tdesvc \- control services belonging to the current desktop session
 .SH SYNOPSIS
@@ -166,6 +166,9 @@ socket path.  This command does not require a running supervisor.
 Ask the supervisor to stop all managed services and exit.  This affects only
 the supervisor associated with the current display; it does not remove the
 TDE Autostart entry, so the supervisor may start again at the next login.
+The request is asynchronous. For a coordinated shutdown and startup after
+an upgrade, use
+.BR "tde-services-session restart" .
 .SH SERVICE IDENTIFIERS
 A service identifier is at most 80 characters.  It must begin with an ASCII
 letter or digit; subsequent characters may be ASCII letters, digits, dot,

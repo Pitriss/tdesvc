@@ -28,6 +28,87 @@ autostart_dir() {
         printf '%s/Autostart\n' "${prefix%/}"
     fi
 }
+# The daemon holds daemon.lock until its services and socket are cleaned up.
+# A reachable socket alone is not evidence that the daemon is ready.
+read_status() {
+    status=$("$cli" daemon-status 2>/dev/null) || return 1
+    state=$(printf '%s\n' "$status" | sed -n 's/^state=//p')
+    case "$state" in
+        ready|stopping|saving) return 0;;
+        *) echo "Unexpected supervisor state: $state" >&2; return 2;;
+    esac
+}
+
+# Do not create, truncate, or remove the daemon's lock file. A missing lock
+# means no daemon has acquired it yet; stale unlocked files are harmless.
+lock_probe() {
+    if [ -L "$lock" ] || { [ -e "$lock" ] && [ ! -f "$lock" ]; }; then
+        echo "Invalid supervisor lock: $lock" >&2
+        return 1
+    fi
+    [ -e "$lock" ] || return 0
+    (flock -x -n -E 75 9) 9< "$lock"
+}
+
+wait_stopped() {
+    if [ -L "$lock" ] || { [ -e "$lock" ] && [ ! -f "$lock" ]; }; then
+        echo "Invalid supervisor lock: $lock" >&2
+        return 1
+    fi
+    [ -e "$lock" ] || return 0
+    # Shutdown has a 32-second overall deadline; allow cleanup overhead.
+    if ! (flock -x -w 40 9) 9< "$lock"; then
+        echo 'Supervisor did not release its lock; refusing to start a replacement.' >&2
+        return 1
+    fi
+}
+
+resolve_current() {
+    deadline=$(( $(date +%s) + 5 ))
+    while [ "$(date +%s)" -lt "$deadline" ]; do
+        if read_status; then return 0; else rc=$?; fi
+        [ "$rc" -eq 1 ] || return 1
+        if lock_probe; then
+            state=absent
+            return 0
+        else
+            rc=$?
+        fi
+        [ "$rc" -eq 75 ] || return 1
+        # An existing supervisor may still be starting or closing its socket.
+        sleep 0.1
+    done
+    echo 'Supervisor holds its lock but does not answer; refusing to start another instance.' >&2
+    return 1
+}
+
+launch_supervisor() {
+    mkdir -p -- "$logs"
+    nohup "$daemon" </dev/null >>"$logs/session.log" 2>&1 &
+    pid=$!
+    deadline=$(( $(date +%s) + 5 ))
+    while [ "$(date +%s)" -lt "$deadline" ]; do
+        if read_status; then
+            case "$state" in
+                ready) printf '%s\n' "$status"; return 0;;
+                saving|stopping) echo "Supervisor is $state, not ready." >&2; return 1;;
+            esac
+        else
+            rc=$?
+            [ "$rc" -eq 1 ] || return 1
+        fi
+        if ! kill -0 "$pid" 2>/dev/null; then
+            # A concurrent start may have won the daemon lock. Only fail
+            # immediately if neither a ready daemon nor a held lock exists.
+            if lock_probe; then break; else rc=$?; fi
+            [ "$rc" -eq 75 ] || return 1
+        fi
+        sleep 0.1
+    done
+    printf 'Supervisor did not become ready; inspect %s/session.log\n' "$logs" >&2
+    return 1
+}
+
 case ${1:-} in
     install|remove)
         action=$1; shift
@@ -58,30 +139,32 @@ DESKTOP
             printf 'Installed %s\n' "$file"
         fi
         ;;
-    start)
+    start|restart)
+        action=$1
         [ "$#" -eq 1 ] || exit 2
         if [ -z "${DISPLAY:-}" ] || [ -z "${SESSION_MANAGER:-}" ]; then
             echo 'DISPLAY and SESSION_MANAGER are required. Launch from a running TDE session.' >&2
             exit 1
         fi
-        if "$cli" daemon-status >/dev/null 2>&1; then
-            "$cli" daemon-status
-            exit 0
-        fi
-        logs=$("$cli" paths | sed -n 's/^logs=//p')
+        command -v flock >/dev/null 2>&1 || { echo 'flock (util-linux) is required.' >&2; exit 1; }
+        paths=$("$cli" paths)
+        logs=$(printf '%s\n' "$paths" | sed -n 's/^logs=//p')
+        socket=$(printf '%s\n' "$paths" | sed -n 's/^socket=//p')
+        case "$socket" in /*/control.sock) :;; *) echo 'Invalid supervisor socket path.' >&2; exit 1;; esac
         [ -n "$logs" ] || exit 1
-        mkdir -p -- "$logs"
-        nohup "$daemon" </dev/null >>"$logs/session.log" 2>&1 &
-        pid=$!
-        n=0
-        while [ "$n" -lt 50 ]; do
-            if "$cli" daemon-status 2>/dev/null; then exit 0; fi
-            if ! kill -0 "$pid" 2>/dev/null; then break; fi
-            sleep 0.1
-            n=$((n+1))
-        done
-        printf 'Supervisor did not become ready; inspect %s/session.log\n' "$logs" >&2
-        exit 1
+        lock=${socket%/*}/daemon.lock
+        resolve_current
+        case "$state" in
+            ready)
+                if [ "$action" = start ]; then printf '%s\n' "$status"; exit 0; fi
+                "$cli" shutdown
+                wait_stopped
+                ;;
+            stopping) wait_stopped;;
+            saving) echo 'Session is saving; refusing to start or restart the supervisor.' >&2; exit 1;;
+            absent) :;;
+        esac
+        launch_supervisor
         ;;
-    *) echo 'Usage: tde-services-session install|remove [ABSOLUTE_AUTOSTART_DIRECTORY] | start' >&2; exit 2;;
+    *) echo 'Usage: tde-services-session install|remove [ABSOLUTE_AUTOSTART_DIRECTORY] | start|restart' >&2; exit 2;;
 esac

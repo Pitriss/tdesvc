@@ -63,6 +63,12 @@ COMP_CWORD=1
 _tde_services_session
 [[ " ${COMPREPLY[*]} " == *" install "* ]]
 
+COMP_WORDS=(tde-services-session res)
+COMP_CWORD=1
+_tde_services_session
+[[ " ${COMPREPLY[*]} " == *" restart "* ]]
+[[ " ${COMPREPLY[*]} " != *" remove "* ]]
+
 COMP_WORDS=(tde-services-session install "$tmp/e")
 COMP_CWORD=2
 _tde_services_session

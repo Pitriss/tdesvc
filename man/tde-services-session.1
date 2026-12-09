@@ -1,4 +1,4 @@
-.TH TDE-SERVICES-SESSION 1 "December 9, 2026" "tde-services 0.4.0" "User Commands"
+.TH TDE-SERVICES-SESSION 1 "December 9, 2026" "tde-services 0.4.1" "User Commands"
 .SH NAME
 tde-services-session \- integrate the user service supervisor with TDE Autostart
 .SH SYNOPSIS
@@ -9,6 +9,8 @@ tde-services-session \- integrate the user service supervisor with TDE Autostart
 .RI [ AUTOSTART-DIRECTORY ]
 .br
 .B tde-services-session start
+.br
+.B tde-services-session restart
 .SH DESCRIPTION
 .B tde-services-session
 is the per-user TDE session helper for
@@ -61,16 +63,30 @@ Start the supervisor for the current TDE session.  Both
 .B DISPLAY
 and
 .B SESSION_MANAGER
-must be present in the environment.  If a supervisor is already reachable,
-its status is printed and no second instance is started.  Otherwise the helper
-starts
+must be present in the environment.  If a supervisor is already ready,
+its status is printed and no second instance is started.  If it is stopping,
+the helper waits for its daemon lock to be released before starting a new
+instance.  Otherwise the helper starts
 .B tde-servicesd
-in the background and waits for it to become ready.
+in the background and waits for the ready state. A reachable socket alone
+is not sufficient.
 .PP
 Startup diagnostics are appended to
 .I session.log
 in the current display's tde-services state/log directory.  If the supervisor
 does not become ready, inspect that file.
+.TP
+.B restart
+Request shutdown of the current-display supervisor, wait for the old daemon
+lock to be released (up to 40 seconds), then start the supervisor again.
+If it is already stopping, wait for that shutdown; if no supervisor is
+running, simply start one. Only services enabled for autostart are started
+again automatically. This operation is useful after a package upgrade.
+.PP
+Both start and restart refuse a session in the saving state and fail rather
+than removing the lock or killing an unresponsive daemon. They use
+.BR flock (1)
+from util-linux to check the daemon lock.
 .SH ENVIRONMENT
 .TP
 .B TDEHOME
@@ -78,13 +94,11 @@ When set, selects the TDE local configuration prefix used to locate
 .IR Autostart/ .
 .TP
 .B DISPLAY
-Required by
-.B start
+Required by start and restart
 and used to identify the X11 display.
 .TP
 .B SESSION_MANAGER
-Required by
-.B start
+Required by start and restart
 for XSMP session registration.
 .TP
 .B HOME
@@ -109,6 +123,12 @@ Use a custom Autostart directory:
 .PP
 .nf
 tde-services-session install "$HOME/.trinity/Autostart"
+.fi
+.PP
+Restart the supervisor after a package upgrade:
+.PP
+.nf
+tde-services-session restart
 .fi
 .SH SEE ALSO
 .BR tdesvc (1),
