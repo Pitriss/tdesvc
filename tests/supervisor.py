@@ -32,8 +32,46 @@ with tempfile.TemporaryDirectory(prefix='tds-') as tmp:
         e.pop(key, None)
     (root/'run').mkdir(mode=0o700)
     cfg = root/'cfg/tde-services/services'
-    cfg.mkdir(parents=True, mode=0o700)
-    cfg.parent.chmod(0o700)
+    # new works on a completely fresh config tree, without a daemon.
+    def create(*args, environ=e):
+        return sp.run([CLI, 'new', *args], env=environ, capture_output=True,
+                      text=True, timeout=5)
+    generated = cfg/'skeleton.service'
+    result = create('skeleton')
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == str(generated)+'\n'
+    original = generated.read_bytes()
+    assert generated.stat().st_mode & 0o777 == 0o600
+    assert b'Name=skeleton\n' in original
+    assert b'ExecStart=/bin/true\n' in original
+    assert b'Autostart=false\n' in original and b'Restart=no\n' in original
+    assert not (root/'state').exists()
+    assert not (root/'run/tde-services').exists()
+    for args in [(), ('two', 'names'), ('../outside',), ('bad/name',),
+                 ('.hidden',), ('a'*81,), ('skeleton',)]:
+        result = create(*args)
+        assert result.returncode != 0, args
+    assert generated.read_bytes() == original
+    # An existing symlink must not be followed or replaced.
+    link = cfg/'symlink.service'
+    link.symlink_to(generated)
+    assert create('symlink').returncode != 0 and link.is_symlink()
+    assert generated.read_bytes() == original
+    link.unlink()
+    # Concurrent requests for the same name must have exactly one winner.
+    contenders = [sp.Popen([CLI, 'new', 'race'], env=e, stdout=sp.PIPE,
+                            stderr=sp.PIPE) for _ in range(8)]
+    for proc in contenders:
+        proc.communicate(timeout=5)
+    assert sum(proc.returncode == 0 for proc in contenders) == 1
+    assert not list(cfg.glob('.new-*'))
+    assert (cfg/'race.service').is_file()
+    # The default config location is independent of XDG_CONFIG_HOME.
+    fallback = dict(e, HOME=str(root/'fallback'))
+    fallback.pop('XDG_CONFIG_HOME')
+    (root/'fallback').mkdir()
+    assert create('default-path', environ=fallback).returncode == 0
+    assert (root/'fallback/.config/tde-services/services/default-path.service').is_file()
     def spec(name, body, session='false', logging=''):
         (cfg/(name+'.service')).write_text('[Service]\n'+body+'\n[Session]\nAutostart='+session+'\n'+logging)
     spec('probe', "ExecStart=/bin/sh -c 'printf \"%s|%s|%s\\n\" \"$TDESVC_TEST_ENV\" \"$CUSTOM\" \"$PWD\"; exec sleep 600'\nEnvironment=CUSTOM=service local\nWorkingDirectory=%h\nRestart=always\nStopTimeout=1", 'true')
@@ -69,6 +107,10 @@ with tempfile.TemporaryDirectory(prefix='tds-') as tmp:
         try:
             start_daemon()
             assert status('probe')['state']=='running'
+            assert status('skeleton')['state']=='stopped' and status('skeleton')['autostart']=='disabled'
+            call('start','skeleton');state('skeleton','exited')
+            call('new','while-running');call('status','while-running',expected=1)
+            call('reload');assert status('while-running')['state']=='stopped'
             logs=root/'state/tde-services/standalone'
             wait_for(lambda: (logs/'probe.log').exists() and 'inherited sentinel|service local|'+tmp in (logs/'probe.log').read_text())
             duplicate=sp.run([DAEMON,'--standalone'],env=e,capture_output=True,text=True,timeout=4)

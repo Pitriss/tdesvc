@@ -78,11 +78,28 @@ is not rewritten by enable/disable. To revert to a definition's default,
 remove the corresponding override file manually while no conflicting operation
 is in progress.
 
+## Create a service definition
+
+```sh
+tdesvc new my-service
+vim "${XDG_CONFIG_HOME:-$HOME/.config}/tde-services/services/my-service.service"
+tdesvc reload
+tdesvc start my-service
+```
+
+`new` works without a running supervisor and prints the path of the new file.
+It creates a complete editable definition with `ExecStart=/bin/true` (a safe
+no-op), `Restart=no` and `Autostart=false`. Replace the command before use.
+Existing files are never overwritten. The command does not start, enable or
+reload services; edit the definition first, then reload the running daemon.
+Any existing enable/disable override for that name is left unchanged.
+
 ## CLI
 
 ```
 tdesvc list
 tdesvc daemon-status
+tdesvc new SERVICE
 tdesvc start SERVICE
 tdesvc stop SERVICE
 tdesvc restart SERVICE
