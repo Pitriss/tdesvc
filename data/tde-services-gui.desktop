@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=TDE Service Manager
+Comment=Manage user services in the current desktop session
+Exec=tde-services-gui
+Icon=system-run
+Terminal=false
+Categories=System;Settings;

@@ -111,6 +111,24 @@ with tempfile.TemporaryDirectory(prefix='tds-') as tmp:
             call('start','skeleton');state('skeleton','exited')
             call('new','while-running');call('status','while-running',expected=1)
             call('reload');assert status('while-running')['state']=='stopped'
+            call('enable','while-running')
+            assert (cfg.parent/'overrides/while-running').is_file()
+            call('remove','while-running');call('status','while-running',expected=1)
+            assert not (cfg/'while-running.service').exists()
+            assert not (cfg.parent/'overrides/while-running').exists()
+            assert not list(cfg.glob('.remove-*'))
+            # Active services are not removed, and invalid names cannot escape the directory.
+            probe_definition=(cfg/'probe.service').read_bytes()
+            call('remove','probe',expected=1)
+            assert (cfg/'probe.service').read_bytes()==probe_definition
+            assert status('probe')['state']=='running'
+            call('remove','../outside',expected=1)
+            assert not list(cfg.glob('.remove-*'))
+            # Unrelated malformed config must roll back a staged removal.
+            (cfg/'broken.service').write_text('[Service]\nBogus=yes\n')
+            call('remove','skeleton',expected=1)
+            assert (cfg/'skeleton.service').read_bytes()==original
+            (cfg/'broken.service').unlink()
             logs=root/'state/tde-services/standalone'
             wait_for(lambda: (logs/'probe.log').exists() and 'inherited sentinel|service local|'+tmp in (logs/'probe.log').read_text())
             duplicate=sp.run([DAEMON,'--standalone'],env=e,capture_output=True,text=True,timeout=4)

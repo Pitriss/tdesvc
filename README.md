@@ -94,12 +94,40 @@ Existing files are never overwritten. The command does not start, enable or
 reload services; edit the definition first, then reload the running daemon.
 Any existing enable/disable override for that name is left unchanged.
 
+## Native TDE GUI (optional)
+
+Install the TQt3 and TDE development packages from your existing TDE repository.
+On Devuan Excalibur with the current TDE development repository:
+
+```sh
+sudo apt-get install libtqt3-mt-dev libtqt3-headers tqt3-dev-tools tdelibs14-trinity-dev tde-cmake
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_GUI=ON
+cmake --build build -j2
+ctest --test-dir build --output-on-failure
+./build/tde-services-gui
+```
+
+The GUI runs as a regular client of the existing supervisor. It uses `tdesvc`
+from PATH, so install the matching CLI before testing New/Remove. Its service
+list and recent log snapshot (last 64 KiB of the current file) refresh every
+1.5 seconds; Follow log can be disabled. Editing uses the same INI parser as
+the daemon and validates before atomically replacing the definition. Save
+requests a reload, not a restart. If reload fails, the edited file remains
+on disk and the old running definition is retained by the daemon until a
+successful reload. The editor refuses oversized/non-UTF-8 files or detected
+external changes. New creates a disabled no-op skeleton; select Edit to set
+the actual command. Removal requires confirmation and an inactive service.
+Closing the GUI does not stop any service or the supervisor. There is no
+new tray daemon or Autostart entry. Use `BUILD_GUI=OFF` (the default) for a
+core-only build without TDE libraries.
+
 ## CLI
 
 ```
 tdesvc list
 tdesvc daemon-status
 tdesvc new SERVICE
+tdesvc remove SERVICE
 tdesvc start SERVICE
 tdesvc stop SERVICE
 tdesvc restart SERVICE
@@ -118,7 +146,13 @@ tdesvc shutdown
 Start/stop/restart/shutdown acknowledge a request; check `status`/`list` for
 its eventual result. `reload` validates all definitions before replacing them;
 it does not change existing processes or autostart newly added definitions.
-Stop a running service before removing its definition. Updated settings take
+`remove` requires a reachable supervisor and an inactive service; it removes
+the definition and its autostart override while keeping logs. A rejected reload
+restores the definition. A crash during removal may leave a hidden
+`.remove-*` backup in the services directory; restore it if necessary and
+reload. Configurations are shared between displays: stop the service in all
+sessions and reload each supervisor when changing shared definitions.
+Updated settings take
 effect when the service next starts. `logs` prints the last 80 lines of the
 current log; `-f` follows the filename across rotation. `environment` prints
 actual inherited variable values, which may contain secrets; do not paste it
@@ -195,7 +229,7 @@ KeepFiles=3
 - Services that independently register with XSMP may themselves be restored
   by TDE. Disable their own restore/autostart mechanisms to avoid duplicates.
 - No automatic user daemon restart on supervisor crash, dependency graph,
-  ExecStop, native TQt3 GUI or DCOP control interface in 0.1.0. These are future
+  ExecStop or DCOP control interface in 0.1.0. These are future
   additions, not silently supported settings. Runtime is Linux-specific.
 
 The automated standalone test checks process supervision and environment.
