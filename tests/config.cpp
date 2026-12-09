@@ -1,4 +1,4 @@
-#include "config.hpp"
+#include "window_match.hpp"
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -36,16 +36,21 @@ int main() {
         auto proxy = parse(dir / "proxy.service",
             "[Service]\nType=desktop\nExecStart=/usr/bin/player --profile \"Quiet Room\"\n"
             "[Tray]\nMode=proxy\nIcon=%h/.local/share/icons/my tray.png\n"
-            "WindowMatch=^Player - Quiet Room$\nStartHidden=true\nOnTop=true\n");
-        Strings expected{helper.string(), "--hidden", "--window", "^Player - Quiet Room$",
-            "--icon", "/home/test/.local/share/icons/my tray.png", "--ownicon", "--ontop",
-            "/usr/bin/player", "--profile", "Quiet Room"};
-        check(launch_argv(proxy, "/home/test", environment) == expected, "proxy argv or icon handling changed");
+            "WindowMatch=^Player - Quiet Room$\nWindowClass=Player\nWindowInstance=player\nMatchProcess=true\nStartHidden=true\nOnTop=true\n");
+        Strings expected{helper.string(), "--hidden", "--wid", "12345",
+            "--icon", "/home/test/.local/share/icons/my tray.png", "--ownicon", "--ontop"};
+        check(proxy_argv(proxy, "/home/test", environment, 12345, true) == expected, "proxy argv or icon handling changed");
+        check(launch_argv(proxy, "/home/test", environment)==Strings({"/usr/bin/player","--profile","Quiet Room"}),"application must be launched directly");
+        check(proxy.tray_class=="Player"&&proxy.tray_instance=="player","class and instance not parsed");
+        std::string literal="Settings [a.b] (50%h) + ? * ^ $ | {x} \\ with \nnewline";
+        auto pattern=exact_window_title(literal);
+        check(std::regex_match(literal,std::regex(replace_home(pattern,"/home/test"))),"literal title regex failed");
+        check(!std::regex_match("unrelated",std::regex(replace_home(pattern,"/home/test"))),"literal title regex too broad");
 
         auto visible = parse(dir / "visible.service",
             "[Service]\nType=desktop\nExecStart=/usr/bin/player\n"
             "[Tray]\nMode=proxy\nStartHidden=false\n");
-        auto visible_argv = launch_argv(visible, "/home/test", environment);
+        auto visible_argv = proxy_argv(visible, "/home/test", environment,12345,visible.tray_start_hidden);
         check(std::find(visible_argv.begin(), visible_argv.end(), "--hidden") == visible_argv.end(), "StartHidden=false was ignored");
 
         auto native = parse(dir / "native.service",
@@ -67,6 +72,12 @@ int main() {
         catch (const std::exception &) { rejected = true; }
         check(rejected, "unknown tray backend mode was accepted");
 
+        rejected=false;
+        try {(void)parse(dir/"unsafe.service","[Service]\nExecStart=/bin/true\nType=desktop\n[Tray]\nMode=proxy\nMatchProcess=false\n");}catch(const std::exception&){rejected=true;}
+        check(rejected,"unsafe process match disabling accepted");
+        rejected=false;
+        try {(void)parse(dir/"bad-regex.service","[Service]\nExecStart=/bin/true\nType=desktop\n[Tray]\nMode=proxy\nWindowMatch=[\n");}catch(const std::exception&){rejected=true;}
+        check(rejected,"invalid regex accepted");
         fs::remove_all(dir);
         std::cout << "PASS: desktop types, native tray, ksystraycmd proxy options and icon paths\n";
         return 0;

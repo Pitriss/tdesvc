@@ -1,5 +1,6 @@
 #include "editor_model.hpp"
 #include "definition_editor.hpp"
+#include "window_match.hpp"
 #include <tqmetaobject.h>
 #include <private/tqucom_p.h>
 #include <private/tqucomextra_p.h>
@@ -74,6 +75,7 @@ ServiceDefinitionEditor::ServiceDefinitionEditor(TQWidget *parent,const std::str
             pageLayouts[p]->addWidget(plainLabel(qstr(f.help),page));pageLayouts[p]->addWidget(label);pageLayouts[p]->addWidget(field,1);
         } else {
             TQHBoxLayout *row=new TQHBoxLayout(pageLayouts[p],6);label->setMinimumWidth(140);row->addWidget(label);row->addWidget(field,1);
+            if(f.id()=="Tray.WindowMatch"){detectButton_=new TQPushButton("Detect...",page);detectButton_->setAutoDefault(false);row->addWidget(detectButton_);connect(detectButton_,TQ_SIGNAL(clicked()),this,TQ_SLOT(detectWindow()));TQToolTip::add(detectButton_,"Click a window to fill its class, instance and escaped title regex. Escape or right click cancels.");}
         }
     }
     pageLayouts[3]->addWidget(plainLabel("Proxy options are available for desktop services in proxy mode.\nChanging away from proxy removes its directives when saved.",pages[3]));
@@ -165,7 +167,22 @@ void ServiceDefinitionEditor::updateTray() {
     if(!desktop)mode->setCurrentItem(0);
     mode->setEnabled(desktop);labels_.at("Tray.Mode")->setEnabled(desktop);
     bool proxy=desktop&&mode->currentText()=="proxy";
+    detectButton_->setEnabled(proxy);
     for(const auto &f:editor_fields())if(proxy_only(f)){fields_.at(f.id())->setEnabled(proxy);labels_.at(f.id())->setEnabled(proxy);}
+}
+void ServiceDefinitionEditor::detectWindow() {
+    showProblem("Click the target window with the crosshair. Escape or right click cancels.");
+    error_->repaint();
+    try {
+        WindowProbe probe;auto info=probe.pick();
+        if(!info.id){showProblem("");return;}
+        auto safe=[](const std::string &v){return trim(v)==v&&v.find_first_of("\r\n") == std::string::npos;};
+        if(!safe(info.klass)||!safe(info.instance))throw std::runtime_error("WM_CLASS cannot be represented safely in the service file");
+        static_cast<TQLineEdit*>(fields_.at("Tray.WindowClass"))->setText(qstr(info.klass));
+        static_cast<TQLineEdit*>(fields_.at("Tray.WindowInstance"))->setText(qstr(info.instance));
+        static_cast<TQLineEdit*>(fields_.at("Tray.WindowMatch"))->setText(qstr(info.title.empty()?std::string():exact_window_title(info.title)));
+        showProblem(info.pid?"Window detected. Clear the title regex if the title changes dynamically.":"Window detected but has no _NET_WM_PID. The supervisor cannot safely dock it.");
+    } catch(const std::exception &e){showProblem(e.what());}
 }
 void ServiceDefinitionEditor::updateSuggestions() {
     if(busy_||form_)return;

@@ -1,4 +1,4 @@
-.TH TDE-SERVICES.SERVICE 5 "December 9, 2026" "tde-services 0.5.0" "File Formats"
+.TH TDE-SERVICES.SERVICE 5 "December 9, 2026" "tde-services 0.6.0" "File Formats"
 .SH NAME
 tde-services.service \- service definition format for tde-services
 .SH DESCRIPTION
@@ -136,10 +136,9 @@ or
 .B native
 starts the application directly and leaves tray registration to the application.
 .B proxy
-starts it through TDE's
-.BR ksystraycmd (1),
-which docks an ordinary application window even when the application has no
-native tray support. Proxy mode requires
+starts the application directly and uses TDE's
+.BR ksystraycmd (1)
+with an explicitly matched X11 window ID. Proxy mode requires
 .BR Service.Type=desktop .
 .TP
 .B Icon
@@ -154,13 +153,24 @@ the target window's own icon is used. The
 .B %h
 substitution is supported.
 .TP
+.B MatchProcess
+Always true (the default); false is rejected. The window must publish a usable
+_NET_WM_PID belonging to the live service process group and current user.
+.TP
+.B WindowClass
+Optional exact, case-sensitive WM_CLASS class.
+.TP
+.B WindowInstance
+Optional exact, case-sensitive WM_CLASS instance.
+.TP
 .B WindowMatch
-Optional regular expression matched against the target window title. Use this
-when an application creates splash screens or multiple windows. If omitted,
-.B ksystraycmd
-uses the first window that appears. The
+Optional case-sensitive ECMAScript regular expression for the window title.
+All configured filters must match. Multiple eligible windows are ambiguous
+and will not be docked. The
 .B %h
-substitution is supported.
+substitution is supported. A window without a usable PID or outside the EWMH
+client list cannot be docked. These X11 properties are not a security boundary
+against malicious X11 clients.
 .TP
 .B StartHidden
 Whether the target window is hidden into the tray after it appears. Accepted
@@ -176,10 +186,12 @@ boolean values are the same as for
 Default: false. Maps to
 .BR ksystraycmd --ontop .
 .PP
-When the proxy process remains running, Kicker can re-embed its existing tray
-window after the panel restarts; the target application does not need to be
-restarted. Stopping the service terminates the proxy and its application as
-members of the supervised process group.
+The application and proxy are separate processes. The supervisor attempts to
+reattach the proxy after failure without restarting the application. A clean
+Undock that leaves the window visible is respected. When a tray window
+survives a Kicker restart, Kicker can re-embed it. Missing proxy support leaves
+the application running. Stopping the service terminates both processes.
+Proxy mode requires the current session DISPLAY and XAUTHORITY.
 .SS [Session]
 .TP
 .B Autostart
@@ -257,8 +269,8 @@ Rotated files use numeric suffixes such as
 and so on.  The number retained is controlled by
 .BR KeepFiles .
 .PP
-For desktop proxy services, the supervisor manages both the ksystraycmd
-wrapper and its target application in the same service process group. The
+For desktop proxy services, the supervisor manages the application as the
+leader and ksystraycmd as a separate helper in the same service process group. The
 supervisor can manage ordinary child processes that remain in the service
 process group.  A process that daemonizes or deliberately escapes the group
 cannot be guaranteed to stop.  The supervisor does not use cgroups and does

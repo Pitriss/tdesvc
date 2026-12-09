@@ -18,6 +18,7 @@ private slots:
     void showForm();
     void showSource();
     void updateTray();
+    void detectWindow();
     void updateSuggestions();
     void focusSuggestions();
     void insertSuggestion();
@@ -30,7 +31,7 @@ private:
     TQTextEdit *source_;
     TQListBox *suggestions_;
     TQLabel *help_,*error_;
-    TQPushButton *formButton_,*sourceButton_,*insertButton_;
+    TQPushButton *formButton_,*sourceButton_,*insertButton_,*detectButton_;
     TQAccel *accel_;
     bool form_=false, busy_=false;
     void loadForm(const std::string &body);

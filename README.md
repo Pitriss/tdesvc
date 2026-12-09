@@ -1,4 +1,4 @@
-# tde-services 0.5.0
+# tde-services 0.6.0
 
 User-level, session-bound service supervisor for Devuan Excalibur / Trinity
 Desktop Environment (TDE). The supervisor and CLI are native C++17 programs
@@ -15,7 +15,7 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j2
 ctest --test-dir build --output-on-failure
 (cd build && cpack -G DEB)
-sudo apt install ./build/tde-services_0.5.0_amd64.deb
+sudo apt install ./build/tde-services_0.6.0_amd64.deb
 ```
 
 On architectures other than amd64 the package suffix changes. Alternatively,
@@ -153,6 +153,11 @@ program in ExecStart. Switching from text to Form requires valid INI; no edits
 are discarded if validation fails. Form edits preserve untouched directives,
 comments and ordering. The Tray page disables proxy-only controls outside proxy
 mode; saving after leaving proxy mode removes its incompatible directives.
+Next to WindowMatch, **Detect...** temporarily displays an X11 crosshair.
+Click the desired application window to fill WindowClass, WindowInstance and
+an escaped, anchored title regex. Escape, right click or a 30-second timeout
+cancels without changes. Clear or edit WindowMatch for dynamically changing
+titles. The picker never stores a transient XID or PID in the definition.
 Editing uses the same INI parser as the daemon and validates before atomically
 replacing the definition. Save requests a reload, not a restart. If reload fails, the edited file remains
 on disk and the old running definition is retained by the daemon until a
@@ -219,8 +224,9 @@ The supervisor passes the complete TDE session environment to every service,
 including `DISPLAY`, `XAUTHORITY`, D-Bus and session-manager variables. Use
 `Service.Type=desktop` to mark a graphical application. `Tray.Mode=native`
 starts it normally and expects the application to provide its own tray icon.
-`Tray.Mode=proxy` wraps the application with TDE's `ksystraycmd`, which docks an
-ordinary application window even when the application has no tray support.
+`Tray.Mode=proxy` starts the application directly and attaches TDE's
+`ksystraycmd --wid` to a verified X11 window. This supports ordinary windows
+without native tray functionality.
 
 Example using a custom tray icon:
 
@@ -238,6 +244,9 @@ StopTimeout=5
 [Tray]
 Mode=proxy
 Icon=/home/user/.local/share/icons/volume-control.png
+MatchProcess=true
+WindowClass=Pavucontrol
+WindowInstance=pavucontrol
 WindowMatch=^Volume Control$
 StartHidden=true
 OnTop=false
@@ -255,17 +264,31 @@ KeepFiles=2
 `audio-volume-high`) or an absolute path to an image. If omitted, the target
 window's own icon is used. When an icon is configured, tde-services passes both
 `--icon` and `--ownicon` to `ksystraycmd`, so the proxy icon is actually used.
-`WindowMatch` is a regular expression matched against the target window title;
-setting it is recommended when an application creates splash screens or more
-than one window. If omitted, `ksystraycmd` uses the first window that appears.
+The supervisor always checks `_NET_WM_PID` against the application's live
+process group and user. `MatchProcess=true` is optional (the default); false
+is rejected. `WindowClass` and `WindowInstance` are exact, case-sensitive
+filters on the two `WM_CLASS` components. `WindowMatch` is an optional,
+case-sensitive ECMAScript regular expression for the title; all configured
+filters must match. If multiple eligible owned windows match, the proxy waits
+rather than choosing arbitrarily. Splash windows, non-application window types
+and, without a title filter, transient dialogs are ignored. Applications that
+do not publish a usable `_NET_WM_PID`, do not appear in the EWMH client list,
+or launch their window in an unrelated process are not docked. X11 window
+properties are not a security boundary against a malicious X11 client.
 `StartHidden` defaults to true and maps to `ksystraycmd --hidden`. `OnTop`
 defaults to false and maps to `--ontop`.
 
 `ksystraycmd` is part of TDE (`tdebase-trinity-bin` on Debian/Devuan packages).
-It remains alive while the application is running. If Kicker is restarted, its
-system-tray applet discovers and re-embeds existing tray windows, so the target
-application does not need to be restarted. The supervisor owns the wrapper and
-its process group; stopping the service terminates both wrapper and application.
+The proxy and application are separate processes in the same service group;
+`tdesvc status` reports `pid`, `tray_pid`, `tray_window` and `tray_state`.
+The application stays running when the helper fails. The supervisor attempts
+to restore a hidden target window and reattach a failed helper; a clean Undock
+with a visible window is respected until that window disappears or the service
+restarts. When the existing tray window survives a Kicker restart, Kicker can
+re-embed it. Stopping the service terminates both processes. The proxy uses the
+current session's DISPLAY and XAUTHORITY; overrides to a different display or
+authority are rejected. Missing X11 or proxy support leaves the application
+running without a proxy and reports the reason in tray_state.
 The DEB package suggests `tdebase-trinity-bin` because the proxy is optional.
 
 ## Definition format
@@ -305,8 +328,9 @@ KeepFiles=3
 - `[Tray] Mode` accepts `none` (default), `native` or `proxy`. `native` leaves
   tray registration to the application. `proxy` uses `ksystraycmd` and requires
   `Type=desktop`. `Icon` accepts a theme icon name or absolute image path and
-  overrides the window icon; `WindowMatch` is a regular expression for the
-  window title; `StartHidden` defaults to true; `OnTop` defaults to false.
+  overrides the window icon; `MatchProcess` is always true, `WindowClass` and
+  `WindowInstance` are exact filters, and `WindowMatch` is an optional title
+  regex. `StartHidden` defaults to true; `OnTop` defaults to false.
 - `WorkingDirectory` defaults to the session home. `Environment` can be
   repeated; values override the inherited environment for this service only.
 - `Restart` accepts `no` (default), `on-failure`, or `always`. The default
@@ -363,7 +387,7 @@ When built with `-DBUILD_GUI=ON`, the package installs the
 - Services that independently register with XSMP may themselves be restored
   by TDE. Disable their own restore/autostart mechanisms to avoid duplicates.
 - No automatic user daemon restart on supervisor crash, dependency graph,
-  ExecStop or DCOP control interface in 0.5.0. These are future
+  ExecStop or DCOP control interface in 0.6.0. These are future
   additions, not silently supported settings. Runtime is Linux-specific.
 
 The automated standalone test checks process supervision and environment.

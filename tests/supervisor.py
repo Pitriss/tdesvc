@@ -27,14 +27,7 @@ def gone(pid):
 
 with tempfile.TemporaryDirectory(prefix='tds-') as tmp:
     root = pathlib.Path(tmp)
-    mock_bin = root/'bin'
-    mock_bin.mkdir()
-    mock_args = root/'tray-args.json'
-    mock_helper = mock_bin/'ksystraycmd'
-    mock_helper.write_text('''#!/usr/bin/python3\nimport json, os, sys\nargs=sys.argv[1:]\nwith open(os.environ["TDESVC_MOCK_TRAY_ARGS"], "w") as f: json.dump(args, f)\ni=0\nwhile i < len(args):\n    if args[i] in ("--hidden", "--ownicon", "--ontop"): i += 1\n    elif args[i] in ("--window", "--icon"): i += 2\n    else: break\nif i >= len(args): sys.exit(2)\nos.execvp(args[i], args[i:])\n''')
-    mock_helper.chmod(0o755)
-    e = dict(os.environ, HOME=tmp, XDG_CONFIG_HOME=tmp+'/cfg', XDG_STATE_HOME=tmp+'/state', XDG_RUNTIME_DIR=tmp+'/run', TDESVC_TEST_ENV='inherited sentinel', TDESVC_MOCK_TRAY_ARGS=str(mock_args))
-    e['PATH'] = str(mock_bin) + ':' + e.get('PATH', '')
+    e = dict(os.environ, HOME=tmp, XDG_CONFIG_HOME=tmp+'/cfg', XDG_STATE_HOME=tmp+'/state', XDG_RUNTIME_DIR=tmp+'/run', TDESVC_TEST_ENV='inherited sentinel')
     for key in ('DISPLAY', 'SESSION_MANAGER'):
         e.pop(key, None)
     (root/'run').mkdir(mode=0o700)
@@ -158,14 +151,14 @@ with tempfile.TemporaryDirectory(prefix='tds-') as tmp:
             assert len(list(logs.glob('rotate.log*')))==3
             assert all(p.stat().st_size<=1024 for p in logs.glob('rotate.log*'))
             call('start','invalid-exec');state('invalid-exec','failed');assert status('invalid-exec')['last']=='exit=127'
-            call('start','tray-proxy');state('tray-proxy','running');wait_for(mock_args.exists)
-            import json
-            tray_argv=json.loads(mock_args.read_text())
-            assert tray_argv == ['--hidden','--window','^Proxy App$','--icon',tray_icon,'--ownicon','--ontop','/bin/sleep','600'], tray_argv
+            call('start','tray-proxy');state('tray-proxy','running')
+            wait_for(lambda: 'unavailable:' in status('tray-proxy')['tray_state'])
             tray_status=status('tray-proxy')
             assert tray_status['type']=='desktop' and tray_status['tray']=='proxy'
+            assert tray_status['tray_pid']=='0'
             assert 'tray-proxy\trunning\tdisabled\t' in call('list')
-            tray_pid=int(tray_status['pid']);call('stop','tray-proxy');state('tray-proxy','stopped');assert gone(tray_pid)
+            tray_pid=int(tray_status['pid']);assert pathlib.Path(f'/proc/{tray_pid}/comm').read_text().strip()=='sleep'
+            call('stop','tray-proxy');state('tray-proxy','stopped');assert gone(tray_pid)
             call('start','oneshot');state('oneshot','exited')
             call('start','group');wait_for(childfile.exists);child=int(childfile.read_text());leader=int(status('group')['pid']);call('stop','group');state('group','stopped');assert gone(child) and gone(leader)
             assert 'sent SIGKILL' in call('logs','group')
@@ -180,7 +173,7 @@ with tempfile.TemporaryDirectory(prefix='tds-') as tmp:
             call('shutdown');assert daemon.wait(timeout=10)==0;assert gone(child) and gone(leader)
             start_daemon();assert status('probe')['state']=='stopped' and status('probe')['autostart']=='disabled';call('enable','probe');assert status('probe')['state']=='stopped';call('shutdown');assert daemon.wait(timeout=8)==0
             start_daemon();assert status('probe')['state']=='running';pid=int(status('probe')['pid']);daemon.terminate();assert daemon.wait(timeout=8)==0;assert gone(pid)
-            print('PASS: startup, environment, restart/stop, rate limit, rotation, process groups, tray proxy argv/icon, reload, overrides, shutdown, signals')
+            print('PASS: startup, environment, restart/stop, rate limit, rotation, process groups, headless proxy safety, reload, overrides, shutdown, signals')
         finally:
             if daemon is not None and daemon.poll() is None:
                 daemon.terminate()

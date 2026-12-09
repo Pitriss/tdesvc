@@ -1,4 +1,4 @@
-.TH TDE-SERVICES-GUI 1 "December 9, 2026" "tde-services 0.5.0" "User Commands"
+.TH TDE-SERVICES-GUI 1 "December 9, 2026" "tde-services 0.6.0" "User Commands"
 .SH NAME
 tde-services-gui \- graphical manager for TDE session services
 .SH SYNOPSIS
@@ -38,7 +38,12 @@ covers General, Environment, Restart, Tray, Session and Logging, and preserves
 untouched directives, comments and ordering.  Switching to the form requires
 valid INI; invalid source text is retained for correction.  Proxy-only tray
 controls are disabled outside proxy mode; switching away from proxy mode
-removes its incompatible directives on save.
+removes its incompatible directives on save. The
+.B Detect...
+button next to WindowMatch opens an X11 crosshair; click a managed application
+window to fill WindowClass, WindowInstance and an escaped title regex.
+Escape, right click or a 30-second timeout cancels without changes. Edit or
+clear the title filter if the window title changes dynamically.
 .PP
 In Source text mode, a context-sensitive suggestions panel offers supported
 section names, directive names, enumerated values, defaults and help.  Press

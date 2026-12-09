@@ -1,4 +1,5 @@
 #include "config.hpp"
+#include "window_match.hpp"
 #ifndef TDESVC_VERSION
 #define TDESVC_VERSION "unknown"
 #endif
@@ -47,7 +48,12 @@ struct Session {
 };
 struct Service {
     Spec spec,active;
-    pid_t pid=0,pgid=0;
+    pid_t pid=0,pgid=0,proxy_pid=0;
+    xcb_window_t proxy_window=0;
+    std::string tray_state="inactive";
+    Env active_env;
+    Time next_tray{};
+    bool tray_undocked=false,proxy_recover=false;
     int output=-1;
     std::string state="stopped",last="-",pending="";
     Time deadline{},next{};
@@ -57,6 +63,7 @@ struct Service {
 struct Client {int fd;Time deadline;};
 struct Manager {
     Paths paths;Session session;Env baseline=get_env();std::map<std::string,Service> services;
+    std::unique_ptr<WindowProbe> windows;
     int lockfd=-1,listener=-1;bool own_socket=false,quitting=false,unclean=false;Time quit_deadline{};std::vector<Client> clients;
     void init(bool headless){paths.prepare();lockfd=open(paths.lock.c_str(),O_RDWR|O_CREAT|O_CLOEXEC|O_NOFOLLOW,0600);if(lockfd<0)throw std::runtime_error(err("open lock"));if(flock(lockfd,LOCK_EX|LOCK_NB)<0)throw std::runtime_error("a supervisor is already running for this display");for(auto &[id,s]:load_specs(paths)){Service v;v.spec=std::move(s);services.emplace(id,std::move(v));}for(auto &[id,s]:services)(void)enabled(paths,id,s.spec);
         session.connect_session(headless);if(prctl(PR_SET_CHILD_SUBREAPER,1)<0)throw std::runtime_error(err("PR_SET_CHILD_SUBREAPER"));
@@ -71,16 +78,73 @@ struct Manager {
     void mark(const std::string &id,Service &s,const std::string &message){auto now=std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());char ts[32]{};struct tm tm{};localtime_r(&now,&tm);strftime(ts,sizeof(ts),"%Y-%m-%d %H:%M:%S",&tm);std::string line=std::string("\n[")+ts+"] [supervisor] "+message+"\n";append_log(id,s,line.data(),line.size());}
     void drain(const std::string &id,Service &s){if(s.output<0)return;char data[8192];for(int i=0;i<32;++i){ssize_t n=read(s.output,data,sizeof(data));if(n>0)append_log(id,s,data,n);else if(n==0){closefd(s.output);return;}else if(errno==EINTR)continue;else if(errno==EAGAIN||errno==EWOULDBLOCK)return;else{closefd(s.output);return;}}}
     void failed_start(const std::string &id,Service &s,const std::string &why){s.state="failed";s.last=why;s.pending.clear();mark(id,s,why);note(id+": "+why);}
-    void launch(const std::string &id,Service &s){if(quitting||session.frozen||s.pgid)return;s.active=s.spec;s.pending.clear();s.forced=false;s.failed_exit=false;Env e=baseline;auto home=e["HOME"];for(auto &[k,v]:s.active.vars)e[k]=replace_home(v,home);Strings a;try{a=launch_argv(s.active,home,e);}catch(const std::exception &ex){failed_start(id,s,ex.what());return;}auto work=s.active.working.empty()?home:replace_home(s.active.working,home);Strings ev;for(auto &[k,v]:e)ev.push_back(k+"="+v);std::vector<char*> av,ep;for(auto &v:a)av.push_back(v.data());av.push_back(nullptr);for(auto &v:ev)ep.push_back(v.data());ep.push_back(nullptr);
+    void launch(const std::string &id,Service &s){if(quitting||session.frozen||s.pgid)return;s.active=s.spec;s.pending.clear();s.forced=false;s.failed_exit=false;Env e=baseline;auto home=e["HOME"];for(auto &[k,v]:s.active.vars)e[k]=replace_home(v,home);Strings a;try{a=launch_argv(s.active,home,e);if(s.active.tray_mode=="proxy") {
+            (void)std::regex(replace_home(s.active.tray_window,home));
+            // Never inspect a different X session from the application.
+            auto value=[&](const std::string &key){auto it=e.find(key);return it==e.end()?std::string():it->second;};
+            if(value("DISPLAY")!=env("DISPLAY")||value("XAUTHORITY")!=env("XAUTHORITY"))throw std::runtime_error("proxy requires the current session DISPLAY and XAUTHORITY");
+        }}catch(const std::exception &ex){failed_start(id,s,ex.what());return;}auto work=s.active.working.empty()?home:replace_home(s.active.working,home);Strings ev;for(auto &[k,v]:e)ev.push_back(k+"="+v);std::vector<char*> av,ep;for(auto &v:a)av.push_back(v.data());av.push_back(nullptr);for(auto &v:ev)ep.push_back(v.data());ep.push_back(nullptr);
         int pipefd[2]={-1,-1};if(s.active.logging&&pipe2(pipefd,O_CLOEXEC)<0){failed_start(id,s,err("pipe"));return;}if(pipefd[0]>=0&&fcntl(pipefd[0],F_SETFL,O_NONBLOCK)<0){close(pipefd[0]);close(pipefd[1]);failed_start(id,s,err("pipe nonblocking"));return;}
         int nullfd=open("/dev/null",O_RDWR|O_CLOEXEC);if(nullfd<0){closefd(pipefd[0]);closefd(pipefd[1]);failed_start(id,s,err("open /dev/null"));return;}
         pid_t parent=getpid(),pid=fork();if(pid==0){if(setpgid(0,0)<0)_exit(126);signal(SIGTERM,SIG_DFL);signal(SIGINT,SIG_DFL);signal(SIGHUP,SIG_DFL);signal(SIGPIPE,SIG_DFL);if(prctl(PR_SET_PDEATHSIG,SIGTERM)<0||getppid()!=parent)_exit(126);int out=pipefd[1]>=0?pipefd[1]:nullfd;if(dup2(nullfd,STDIN_FILENO)<0||dup2(out,STDOUT_FILENO)<0||dup2(out,STDERR_FILENO)<0)_exit(126);closefd(pipefd[0]);closefd(pipefd[1]);closefd(nullfd);if(chdir(work.c_str())<0){dprintf(2,"chdir %s: %s\n",work.c_str(),strerror(errno));_exit(126);}environ=ep.data();execvp(av[0],av.data());dprintf(2,"exec %s: %s\n",av[0],strerror(errno));_exit(127);}
-        closefd(nullfd);closefd(pipefd[1]);if(pid<0){closefd(pipefd[0]);failed_start(id,s,err("fork"));return;}if(setpgid(pid,pid)<0&&errno!=EACCES&&errno!=ESRCH)note(err("setpgid"));s.pid=pid;s.pgid=pid;s.output=pipefd[0];s.state="running";s.last="-";mark(id,s,"started PID "+std::to_string(pid));
+        closefd(nullfd);closefd(pipefd[1]);if(pid<0){closefd(pipefd[0]);failed_start(id,s,err("fork"));return;}if(setpgid(pid,pid)<0&&errno!=EACCES&&errno!=ESRCH)note(err("setpgid"));s.pid=pid;s.pgid=pid;s.output=pipefd[0];s.active_env=e;s.proxy_pid=0;s.proxy_window=0;s.next_tray=Clock::now();s.tray_undocked=false;s.proxy_recover=false;s.tray_state=s.active.tray_mode=="proxy"?"waiting for window":"inactive";s.state="running";s.last="-";mark(id,s,"started PID "+std::to_string(pid));
     }
-    void finish(const std::string &id,Service &s){drain(id,s);closefd(s.output);s.pid=0;s.pgid=0;s.forced=false;auto pending=s.pending;s.pending.clear();if(quitting){s.state="stopped";return;}if(pending=="manual"){s.state="backoff";s.pending="manual";s.next=Clock::now();return;}if(pending=="auto"){auto now=Clock::now();while(!s.attempts.empty()&&now-s.attempts.front()>=std::chrono::seconds(s.active.interval))s.attempts.pop_front();if(s.attempts.size()>=static_cast<size_t>(s.active.limit)){s.state="failed";mark(id,s,"restart rate limit reached");s.last+="; restart rate limit reached";return;}s.state="backoff";s.pending="auto";s.next=now+std::chrono::seconds(s.active.delay);return;}if(pending=="stop")s.state="stopped";else s.state=s.failed_exit?"failed":"exited";}
+    void finish(const std::string &id,Service &s){drain(id,s);closefd(s.output);s.pid=0;s.pgid=0;s.proxy_pid=0;s.proxy_window=0;s.tray_state="inactive";s.active_env.clear();s.forced=false;auto pending=s.pending;s.pending.clear();if(quitting){s.state="stopped";return;}if(pending=="manual"){s.state="backoff";s.pending="manual";s.next=Clock::now();return;}if(pending=="auto"){auto now=Clock::now();while(!s.attempts.empty()&&now-s.attempts.front()>=std::chrono::seconds(s.active.interval))s.attempts.pop_front();if(s.attempts.size()>=static_cast<size_t>(s.active.limit)){s.state="failed";mark(id,s,"restart rate limit reached");s.last+="; restart rate limit reached";return;}s.state="backoff";s.pending="auto";s.next=now+std::chrono::seconds(s.active.delay);return;}if(pending=="stop")s.state="stopped";else s.state=s.failed_exit?"failed":"exited";}
     void stop(const std::string &id,Service &s,const std::string &after="stop"){s.pending=after;if(!s.pgid){if(after=="manual"&&!quitting){s.state="backoff";s.next=Clock::now();}else{s.state="stopped";s.pending.clear();}return;}if(s.state!="stopping"){s.state="stopping";s.deadline=Clock::now()+std::chrono::seconds(s.active.timeout);s.forced=false;group_signal(s,SIGTERM);mark(id,s,"sent SIGTERM to process group");}}
-    void reap(){int status;pid_t pid;while((pid=waitpid(-1,&status,WNOHANG))>0){for(auto &[id,s]:services)if(s.pid==pid){s.pid=0;s.failed_exit=!WIFEXITED(status)||WEXITSTATUS(status)!=0;s.last=WIFEXITED(status)?"exit="+std::to_string(WEXITSTATUS(status)):WIFSIGNALED(status)?"signal="+std::to_string(WTERMSIG(status)):"unknown exit";mark(id,s,s.last);if(s.state!="stopping"){s.pending=(!quitting&&(s.active.restart=="always"||(s.active.restart=="on-failure"&&s.failed_exit)))?"auto":"";if(group_alive(s)){s.state="stopping";s.deadline=Clock::now()+std::chrono::seconds(s.active.timeout);s.forced=false;group_signal(s,SIGTERM);mark(id,s,"leader exited; cleaning remaining process group");}}if(!group_alive(s))finish(id,s);break;}}}
-    void tick(){reap();auto now=Clock::now();for(auto &[id,s]:services){if(s.state=="stopping"){if(!s.pid&&!group_alive(s)){finish(id,s);continue;}if(!s.forced&&now>=s.deadline){group_signal(s,SIGKILL);s.forced=true;mark(id,s,"stop timeout; sent SIGKILL");}}if(s.state=="backoff"&&!quitting&&!session.frozen&&now>=s.next){if(s.pending=="auto")s.attempts.push_back(now);launch(id,s);}}}
+    void tray_status(const std::string &id,Service &s,const std::string &state) {
+        if(s.tray_state==state)return;
+        s.tray_state=state;mark(id,s,"tray: "+state);
+    }
+    void attach_proxy(const std::string &id,Service &s,xcb_window_t wid,bool hidden) {
+        auto a=proxy_argv(s.active,s.active_env["HOME"],s.active_env,wid,hidden);
+        Strings ev;for(const auto &[k,v]:s.active_env)ev.push_back(k+"="+v);
+        std::vector<char*> av,ep;for(auto &v:a)av.push_back(v.data());av.push_back(nullptr);for(auto &v:ev)ep.push_back(v.data());ep.push_back(nullptr);
+        // The helper shares the service's process group but is not its leader.
+        // A proxy failure must not change the application's restart state.
+        pid_t parent=getpid(),pid=fork();
+        if(pid==0){if(setpgid(0,s.pgid)<0)_exit(126);signal(SIGTERM,SIG_DFL);signal(SIGINT,SIG_DFL);signal(SIGHUP,SIG_DFL);signal(SIGPIPE,SIG_DFL);if(prctl(PR_SET_PDEATHSIG,SIGTERM)<0||getppid()!=parent)_exit(126);int fd=open("/dev/null",O_RDWR|O_CLOEXEC);if(fd<0||dup2(fd,0)<0||dup2(fd,1)<0||dup2(fd,2)<0)_exit(126);close(fd);environ=ep.data();execv(av[0],av.data());_exit(127);}
+        if(pid<0)throw std::runtime_error(err("fork tray proxy"));
+        if(setpgid(pid,s.pgid)<0&&errno!=EACCES&&errno!=ESRCH)note(err("setpgid tray proxy"));
+        s.proxy_pid=pid;s.proxy_window=wid;s.proxy_recover=false;
+        tray_status(id,s,"proxy started (window "+std::to_string(wid)+", PID "+std::to_string(pid)+")");
+    }
+    void tick_tray(const std::string &id,Service &s,Time now) {
+        if(s.state!="running"||!s.pid||s.active.tray_mode!="proxy"||quitting||session.frozen||now<s.next_tray)return;
+        s.next_tray=now+500ms;
+        try {
+            if(!windows||!windows->healthy())windows=std::make_unique<WindowProbe>();
+            if(s.proxy_window&&!windows->owns_window(s.proxy_window,s.pgid)) {
+                // The old window disappeared or its XID was reused. Never act on it.
+                if(s.proxy_pid)kill(s.proxy_pid,SIGTERM);
+                s.proxy_window=0;s.tray_undocked=false;s.proxy_recover=false;
+            }
+            if(s.proxy_pid||s.tray_undocked)return;
+            if(s.proxy_window&&s.proxy_recover) {
+                bool hidden=windows->map_state(s.proxy_window)==XCB_MAP_STATE_UNMAPPED;
+                if(hidden)windows->restore(s.proxy_window); // recover accessibility even if exec fails
+                attach_proxy(id,s,s.proxy_window,hidden);return;
+            }
+            auto candidates=windows->matching(s.pgid,s.active,s.active_env["HOME"]);
+            if(candidates.size()!=1){tray_status(id,s,candidates.empty()?"waiting for matching owned window":"ambiguous: multiple matching owned windows");return;}
+            // Recheck identity immediately before passing an explicit XID to the helper.
+            auto wid=candidates.front().id;if(!windows->owns_window(wid,s.pgid))return;
+            attach_proxy(id,s,wid,s.active.tray_start_hidden);
+        }catch(const std::exception &e){tray_status(id,s,std::string("unavailable: ")+e.what());s.next_tray=now+5s;}
+    }
+    void proxy_exited(const std::string &id,Service &s,int status) {
+        s.proxy_pid=0;
+        if(s.state!="running"||quitting)return;
+        bool clean=WIFEXITED(status)&&WEXITSTATUS(status)==0;
+        // Explicit Undock exits normally after restoring the window. Respect it.
+        // A crash (or a clean exit with the window still hidden) is recoverable.
+        bool same=windows&&windows->healthy()&&windows->owns_window(s.proxy_window,s.pgid);
+        if(!same){s.proxy_window=0;s.proxy_recover=false;s.tray_undocked=false;}
+        else if(clean&&windows->map_state(s.proxy_window)!=XCB_MAP_STATE_UNMAPPED){s.tray_undocked=true;s.proxy_recover=false;}
+        else{s.proxy_recover=true;s.tray_undocked=false;}
+        tray_status(id,s,s.tray_undocked?"undocked":"proxy exited; waiting to recover");s.next_tray=Clock::now()+2s;
+    }
+    void reap(){int status;pid_t pid;while((pid=waitpid(-1,&status,WNOHANG))>0){for(auto &[id,s]:services){if(s.proxy_pid==pid){proxy_exited(id,s,status);break;}if(s.pid==pid){s.pid=0;s.failed_exit=!WIFEXITED(status)||WEXITSTATUS(status)!=0;s.last=WIFEXITED(status)?"exit="+std::to_string(WEXITSTATUS(status)):WIFSIGNALED(status)?"signal="+std::to_string(WTERMSIG(status)):"unknown exit";mark(id,s,s.last);if(s.state!="stopping"){s.pending=(!quitting&&(s.active.restart=="always"||(s.active.restart=="on-failure"&&s.failed_exit)))?"auto":"";if(group_alive(s)){s.state="stopping";s.deadline=Clock::now()+std::chrono::seconds(s.active.timeout);s.forced=false;group_signal(s,SIGTERM);mark(id,s,"leader exited; cleaning remaining process group");}}if(!group_alive(s))finish(id,s);break;}}}}
+    void tick(){reap();auto now=Clock::now();for(auto &[id,s]:services){if(s.state=="stopping"){if(!s.pid&&!group_alive(s)){finish(id,s);continue;}if(!s.forced&&now>=s.deadline){group_signal(s,SIGKILL);s.forced=true;mark(id,s,"stop timeout; sent SIGKILL");}}if(s.state=="backoff"&&!quitting&&!session.frozen&&now>=s.next){if(s.pending=="auto")s.attempts.push_back(now);launch(id,s);}tick_tray(id,s,now);}}
     void shutdown(){if(quitting)return;quitting=true;quit_deadline=Clock::now()+32s;note("stopping all services");for(auto &[id,s]:services)stop(id,s);}
     bool finished(){if(!quitting)return false;bool alive=false;for(auto &[id,s]:services)if(s.pgid)alive=true;if(alive&&Clock::now()>=quit_deadline){for(auto &[id,s]:services)group_signal(s,SIGKILL);unclean=true;note("shutdown deadline reached; processes may remain");return true;}return !alive;}
     Service &lookup(const std::string &id){auto it=services.find(id);if(it==services.end())throw std::runtime_error("unknown service: "+id);return it->second;}
@@ -88,7 +152,7 @@ struct Manager {
     std::string command(const Strings &a){if(a.empty())throw std::runtime_error("empty command");auto cmd=a[0];auto arity=[&](size_t n){if(a.size()!=n)throw std::runtime_error("wrong number of arguments for "+cmd);};std::ostringstream o;
         if(cmd=="list"){arity(1);o<<"SERVICE\tSTATE\tAUTOSTART\tPID\tTYPE\tTRAY\n";for(auto &[id,s]:services)o<<id<<'\t'<<s.state<<'\t'<<(enabled(paths,id,s.spec)?"enabled":"disabled")<<'\t'<<(s.pid?std::to_string(s.pid):"-")<<'\t'<<s.spec.type<<'\t'<<s.spec.tray_mode<<'\n';return o.str();}
         if(cmd=="daemon-status"){arity(1);o<<"pid="<<getpid()<<"\nsession="<<(session.standalone?"standalone":"xsmp")<<"\ndisplay="<<env("DISPLAY")<<"\nstate="<<(quitting?"stopping":session.frozen?"saving":"ready")<<"\nconfig="<<paths.config.string()<<"\nlogs="<<paths.logs.string()<<"\nsocket="<<paths.socket.string()<<'\n';return o.str();}
-        if(cmd=="status"){arity(2);auto &s=lookup(a[1]);o<<"service="<<a[1]<<"\nname="<<s.spec.title<<"\ndescription="<<s.spec.description<<"\ntype="<<s.spec.type<<"\ntray="<<s.spec.tray_mode<<"\ntray_icon="<<s.spec.tray_icon<<"\nstate="<<s.state<<"\nautostart="<<(enabled(paths,a[1],s.spec)?"enabled":"disabled")<<"\npid="<<s.pid<<"\npgid="<<s.pgid<<"\nlast="<<s.last<<'\n';return o.str();}
+        if(cmd=="status"){arity(2);auto &s=lookup(a[1]);o<<"service="<<a[1]<<"\nname="<<s.spec.title<<"\ndescription="<<s.spec.description<<"\ntype="<<s.spec.type<<"\ntray="<<s.spec.tray_mode<<"\ntray_icon="<<s.spec.tray_icon<<"\ntray_state="<<s.tray_state<<"\ntray_pid="<<s.proxy_pid<<"\ntray_window="<<s.proxy_window<<"\nstate="<<s.state<<"\nautostart="<<(enabled(paths,a[1],s.spec)?"enabled":"disabled")<<"\npid="<<s.pid<<"\npgid="<<s.pgid<<"\nlast="<<s.last<<'\n';return o.str();}
         if(cmd=="environment"){arity(1);for(auto &[k,v]:baseline)o<<k<<'='<<quote(v)<<'\n';return o.str();}
         if(cmd=="shutdown"){arity(1);shutdown();return "shutdown requested\n";}
         if(quitting||session.frozen||session.die||session.broken)throw std::runtime_error("session is shutting down or saving; changes are temporarily blocked");
