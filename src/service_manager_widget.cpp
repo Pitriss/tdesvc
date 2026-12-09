@@ -18,6 +18,7 @@
 #include <tqsplitter.h>
 #include <tqtextedit.h>
 #include <tqtimer.h>
+#include <tqtooltip.h>
 #include <tqstringlist.h>
 #include <tqcstring.h>
 
@@ -43,6 +44,8 @@ ServiceManagerWidget::ServiceManagerWidget(TQWidget *parent)
     commands->addStretch(1);
     reload_ = button(commands, this, "Reload definitions", TQ_SLOT(reloadServices()));
     refresh_ = button(commands, this, "Refresh", TQ_SLOT(refresh()));
+    TQToolTip::add(reload_, "Reload all service definitions from disk into the supervisor. Does not restart running services.");
+    TQToolTip::add(refresh_, "Refresh the GUI: update service states, PIDs and logs without reloading definitions.");
 
     TQSplitter *split = new TQSplitter(TQt::Vertical, this);
     layout->addWidget(split, 1);
