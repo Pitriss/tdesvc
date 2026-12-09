@@ -18,6 +18,18 @@ install(DIRECTORY examples/ DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/doc/tde-ser
 option(BUILD_GUI "Build the native TQt3/TDE service manager" OFF)
 if(BUILD_GUI)
   pkg_check_modules(TQT REQUIRED IMPORTED_TARGET tqt-mt tqt)
+  # Some Trinity TQt pkg-config files advertise a legacy include directory
+  # (/usr/include/tqt) that is not shipped by current Devuan packages.  The
+  # compiler tolerates a missing -I directory, but CMake rejects it on an
+  # imported target.  Keep every include directory that actually exists.
+  get_target_property(TQT_INCLUDE_DIRS PkgConfig::TQT INTERFACE_INCLUDE_DIRECTORIES)
+  set(TQT_EXISTING_INCLUDE_DIRS)
+  foreach(TQT_INCLUDE_DIR IN LISTS TQT_INCLUDE_DIRS)
+    if(IS_DIRECTORY "${TQT_INCLUDE_DIR}")
+      list(APPEND TQT_EXISTING_INCLUDE_DIRS "${TQT_INCLUDE_DIR}")
+    endif()
+  endforeach()
+  set_property(TARGET PkgConfig::TQT PROPERTY INTERFACE_INCLUDE_DIRECTORIES "${TQT_EXISTING_INCLUDE_DIRS}")
   find_program(TDE_CONFIG NAMES tde-config HINTS /opt/trinity/bin)
   if(NOT TDE_CONFIG)
     message(FATAL_ERROR "tde-config not found; install TDE development packages")
