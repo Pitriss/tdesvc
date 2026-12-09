@@ -58,6 +58,8 @@ for required in (
     'PREFIX ""',
     'data/kcm_tdeservices.desktop',
     'src/service_manager_widget.cpp',
+    'include(TDEMacros)',
+    'tde_install_libtool_file(kcm_tdeservices "${TDE_MODULE_INSTALL_DIR}")',
 ):
     if required not in cmake:
         raise SystemExit(f"CMakeLists.txt: missing KCM build integration {required!r}")

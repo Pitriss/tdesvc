@@ -24,6 +24,13 @@ install(DIRECTORY examples/ DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/doc/tde-ser
 
 option(BUILD_GUI "Build the native TQt3/TDE GUI and KControl module" OFF)
 if(BUILD_GUI)
+  # TDE's KLibLoader expects the libtool archive alongside each KCM module.
+  # tde-cmake installs TDEMacros.cmake into CMake's system module directory.
+  include(TDEMacros)
+  if(NOT COMMAND tde_install_libtool_file)
+    message(FATAL_ERROR "TDE tde_install_libtool_file() macro is unavailable; install tde-cmake")
+  endif()
+
   pkg_check_modules(TQT REQUIRED IMPORTED_TARGET tqt-mt tqt)
   # Current Trinity TQt pkg-config files may advertise a legacy include path
   # which is not shipped by Devuan. CMake rejects that path on imported targets.
@@ -99,6 +106,8 @@ if(BUILD_GUI)
   set(TDE_MODULE_INSTALL_DIR "${TDE_LIBRARY_DIR}/trinity")
   set_target_properties(kcm_tdeservices PROPERTIES BUILD_RPATH "${TDE_LIBRARY_DIR};${TDEUI_LIBRARY_DIR}" INSTALL_RPATH "$ORIGIN/..")
   install(TARGETS kcm_tdeservices LIBRARY DESTINATION "${TDE_MODULE_INSTALL_DIR}")
+  # Generate and install kcm_tdeservices.la using the official TDE template.
+  tde_install_libtool_file(kcm_tdeservices "${TDE_MODULE_INSTALL_DIR}")
   install(FILES data/kcm_tdeservices.desktop DESTINATION "${TDE_PREFIX}/share/applications/tde")
   install(FILES man/tde-services-kcm.7 DESTINATION ${CMAKE_INSTALL_MANDIR}/man7)
 
