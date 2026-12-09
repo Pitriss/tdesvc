@@ -1,0 +1,110 @@
+import os
+import pathlib
+import shutil
+import signal
+import subprocess as sp
+import sys
+import tempfile
+import time
+
+DAEMON, CLI = map(os.path.abspath, sys.argv[1:3])
+
+def wait_for(fn, timeout=9):
+    until = time.monotonic() + timeout
+    while time.monotonic() < until:
+        value = fn()
+        if value:
+            return value
+        time.sleep(0.06)
+    raise AssertionError('timeout waiting for condition')
+
+def gone(pid):
+    try:
+        os.kill(pid, 0)
+        return False
+    except ProcessLookupError:
+        return True
+
+with tempfile.TemporaryDirectory(prefix='tds-') as tmp:
+    root = pathlib.Path(tmp)
+    e = dict(os.environ, HOME=tmp, XDG_CONFIG_HOME=tmp+'/cfg', XDG_STATE_HOME=tmp+'/state', XDG_RUNTIME_DIR=tmp+'/run', TDESVC_TEST_ENV='inherited sentinel')
+    for key in ('DISPLAY', 'SESSION_MANAGER'):
+        e.pop(key, None)
+    (root/'run').mkdir(mode=0o700)
+    cfg = root/'cfg/tde-services/services'
+    cfg.mkdir(parents=True, mode=0o700)
+    cfg.parent.chmod(0o700)
+    def spec(name, body, session='false', logging=''):
+        (cfg/(name+'.service')).write_text('[Service]\n'+body+'\n[Session]\nAutostart='+session+'\n'+logging)
+    spec('probe', "ExecStart=/bin/sh -c 'printf \"%s|%s|%s\\n\" \"$TDESVC_TEST_ENV\" \"$CUSTOM\" \"$PWD\"; exec sleep 600'\nEnvironment=CUSTOM=service local\nWorkingDirectory=%h\nRestart=always\nStopTimeout=1", 'true')
+    spec('crash', 'ExecStart=/bin/false\nRestart=on-failure\nRestartDelay=1\nRestartLimit=2\nRestartInterval=60')
+    spec('rotate', "ExecStart=/usr/bin/python3 -c 'print(\"A\"*7500)'", logging='[Logging]\nMaxSize=1K\nKeepFiles=2\n')
+    childfile = root/'child.pid'
+    script = root/'child.py'
+    script.write_text('import os, signal, time, pathlib\nchild=os.fork()\nif child==0:\n signal.signal(signal.SIGTERM,signal.SIG_IGN)\n pathlib.Path('+repr(str(childfile))+').write_text(str(os.getpid()))\n while True: time.sleep(1)\nwhile True: time.sleep(1)\n')
+    spec('group', 'ExecStart=/usr/bin/python3 '+str(script)+'\nStopTimeout=1')
+    spec('invalid-exec', 'ExecStart=/no/such/executable')
+    spec('oneshot', 'ExecStart=/bin/true')
+    def call(*args, expected=0, environ=None):
+        result=sp.run([CLI,*args],env=e if environ is None else environ,text=True,capture_output=True,timeout=8)
+        assert (result.returncode==0)==(expected==0), (args,result.returncode,result.stdout,result.stderr)
+        return result.stdout if expected==0 else result.stderr
+    def status(s):
+        return dict(x.split('=',1) for x in call('status',s).splitlines())
+    def state(s, v):
+        return wait_for(lambda: status(s)['state']==v)
+    def start_daemon():
+        global daemon
+        daemon=sp.Popen([DAEMON,'--standalone'],env=e,stdout=sp.DEVNULL,stderr=log)
+        def ready():
+            assert daemon.poll() is None, (daemon.returncode, (root/'daemon.log').read_text())
+            r=sp.run([CLI,'daemon-status'],env=e,capture_output=True,text=True,timeout=3)
+            return r.returncode==0 and 'session=standalone' in r.stdout
+        wait_for(ready)
+    # Normal mode must never silently become a detached user daemon.
+    no_session=sp.run([DAEMON],env=e,capture_output=True,text=True,timeout=5)
+    assert no_session.returncode!=0 and 'SESSION_MANAGER' in no_session.stderr
+    with (root/'daemon.log').open('w+') as log:
+        daemon=None
+        try:
+            start_daemon()
+            assert status('probe')['state']=='running'
+            logs=root/'state/tde-services/standalone'
+            wait_for(lambda: (logs/'probe.log').exists() and 'inherited sentinel|service local|'+tmp in (logs/'probe.log').read_text())
+            duplicate=sp.run([DAEMON,'--standalone'],env=e,capture_output=True,text=True,timeout=4)
+            assert duplicate.returncode and 'already running' in duplicate.stderr
+            assert 'probe' in call('list')
+            assert 'TDESVC_TEST_ENV=\'inherited sentinel\'' in call('environment')
+            call('import-environment','TDESVC_TEST_ENV',environ=dict(e,TDESVC_TEST_ENV='updated sentinel'))
+            old=int(status('probe')['pid']);call('restart','probe')
+            wait_for(lambda: int(status('probe')['pid']) not in (0,old))
+            wait_for(lambda: 'updated sentinel|service local|' in (logs/'probe.log').read_text())
+            assert gone(old)
+            call('stop','probe');state('probe','stopped');time.sleep(2.2);assert status('probe')['state']=='stopped'
+            call('disable','probe');assert status('probe')['autostart']=='disabled'
+            call('start','crash');state('crash','failed');assert 'rate limit' in status('crash')['last']
+            assert (logs/'crash.log').read_text().count('started PID')==3
+            call('start','rotate');state('rotate','exited');assert (logs/'rotate.log.2').is_file()
+            assert len(list(logs.glob('rotate.log*')))==3
+            assert all(p.stat().st_size<=1024 for p in logs.glob('rotate.log*'))
+            call('start','invalid-exec');state('invalid-exec','failed');assert status('invalid-exec')['last']=='exit=127'
+            call('start','oneshot');state('oneshot','exited')
+            call('start','group');wait_for(childfile.exists);child=int(childfile.read_text());leader=int(status('group')['pid']);call('stop','group');state('group','stopped');assert gone(child) and gone(leader)
+            assert 'sent SIGKILL' in call('logs','group')
+            # Bad configuration must not replace the live configuration.
+            (cfg/'broken.service').write_text('[Service]\nBogus=yes\n')
+            call('reload',expected=1);assert 'probe' in call('list');(cfg/'broken.service').unlink()
+            spec('new','ExecStart=/bin/sleep 600');call('reload');assert status('new')['state']=='stopped'
+            call('start','new');wait_for(lambda: int(status('new')['pid'])>0);newpid=int(status('new')['pid'])
+            (cfg/'new.service').unlink();call('reload',expected=1);assert status('new')['state']=='running'
+            call('stop','new');state('new','stopped');call('reload');call('status','new',expected=1);assert gone(newpid)
+            call('start','group');wait_for(lambda: childfile.exists() and childfile.read_text()!=str(child));child=int(childfile.read_text());leader=int(status('group')['pid'])
+            call('shutdown');assert daemon.wait(timeout=10)==0;assert gone(child) and gone(leader)
+            start_daemon();assert status('probe')['state']=='stopped' and status('probe')['autostart']=='disabled';call('enable','probe');assert status('probe')['state']=='stopped';call('shutdown');assert daemon.wait(timeout=8)==0
+            start_daemon();assert status('probe')['state']=='running';pid=int(status('probe')['pid']);daemon.terminate();assert daemon.wait(timeout=8)==0;assert gone(pid)
+            print('PASS: startup, environment, restart/stop, rate limit, rotation, process groups, reload, overrides, shutdown, signals')
+        finally:
+            if daemon is not None and daemon.poll() is None:
+                daemon.terminate()
+                try: daemon.wait(timeout=35)
+                except sp.TimeoutExpired: daemon.kill();daemon.wait()

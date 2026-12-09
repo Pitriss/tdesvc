@@ -1,0 +1,187 @@
+# tde-services 0.1.0
+
+User-level, session-bound service supervisor for Devuan Excalibur / Trinity
+Desktop Environment (TDE). The supervisor and CLI are native C++17 programs
+using Unix sockets, POSIX/Linux process groups and the X11 XSMP (libSM/ICE)
+protocol. No systemd, system init services, root privileges at runtime or TQt
+libraries are required for the core.
+
+## Build and install
+
+```sh
+sudo apt-get install build-essential cmake pkg-config libsm-dev libice-dev libxcb1-dev python3 xvfb
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j2
+ctest --test-dir build --output-on-failure
+(cd build && cpack -G DEB)
+sudo apt install ./build/tde-services_0.1.0_amd64.deb
+```
+
+On architectures other than amd64 the package suffix changes. Alternatively,
+`sudo cmake --install build --prefix /usr/local` installs without packaging.
+The .deb does not register a system daemon or automatically modify anyone's
+Autostart directory. The package uses the Debian 13 runtime ABI (Devuan 6 is
+based on Debian 13); native installation on Devuan is still to be verified.
+
+## Activate in TDE (as the desktop user, never root)
+
+From a terminal opened inside TDE:
+
+```sh
+printf 'DISPLAY=%s\nSESSION_MANAGER=%s\n' "$DISPLAY" "$SESSION_MANAGER"
+tde-services-session start
+tdesvc daemon-status
+tdesvc list
+```
+
+Normal mode requires both variables and successful X11 and XSMP connections;
+it deliberately does not silently fall back to an unbound daemon. If the TDE
+terminal lacks SESSION_MANAGER, investigate session environment propagation
+before enabling automatic startup. Use `--standalone` only for isolated tests.
+
+Once the current session works, opt in to starting at subsequent logins:
+
+```sh
+tde-services-session install
+```
+
+This creates only `tde-services.desktop` in the user's TDE Autostart directory.
+The default is `$TDEHOME/Autostart` (or `tde-config --localprefix`, then
+`~/.trinity/Autostart`). For a customized TDE Autostart path, specify its actual
+absolute directory as the second argument. `tde-services-session remove`
+removes only this managed entry; it does not stop the current supervisor.
+`tde-services-session start` is idempotent and records startup diagnostics in
+`session.log` in the display's state directory (`tdesvc paths`). The daemon can
+also be run directly in the foreground for debugging.
+
+## First service
+
+Starting the daemon creates private configuration, runtime and state directories.
+Copy the harmless sample (does not autostart):
+
+```sh
+cfg=${XDG_CONFIG_HOME:-$HOME/.config}/tde-services/services
+cp /usr/share/doc/tde-services/examples/session-probe.service "$cfg/"
+tdesvc reload
+tdesvc start session-probe
+tdesvc status session-probe
+tdesvc logs session-probe
+tdesvc stop session-probe
+```
+
+`tdesvc enable session-probe` makes the service autostart at the next login;
+`disable` reverses it. Neither implicitly starts or stops the service. Remove
+any duplicate TDE Autostart entries for services you migrate. Service definitions
+are in `${XDG_CONFIG_HOME:-$HOME/.config}/tde-services/services/*.service`.
+The override is stored separately in `overrides/`, so the original definition
+is not rewritten by enable/disable. To revert to a definition's default,
+remove the corresponding override file manually while no conflicting operation
+is in progress.
+
+## CLI
+
+```
+tdesvc list
+tdesvc daemon-status
+tdesvc start SERVICE
+tdesvc stop SERVICE
+tdesvc restart SERVICE
+tdesvc status SERVICE
+tdesvc enable SERVICE
+tdesvc disable SERVICE
+tdesvc logs SERVICE
+tdesvc logs -f SERVICE
+tdesvc reload
+tdesvc environment
+tdesvc import-environment NAME [NAME ...]
+tdesvc paths
+tdesvc shutdown
+```
+
+Start/stop/restart/shutdown acknowledge a request; check `status`/`list` for
+its eventual result. `reload` validates all definitions before replacing them;
+it does not change existing processes or autostart newly added definitions.
+Stop a running service before removing its definition. Updated settings take
+effect when the service next starts. `logs` prints the last 80 lines of the
+current log; `-f` follows the filename across rotation. `environment` prints
+actual inherited variable values, which may contain secrets; do not paste it
+publicly. Import explicitly selected variables from the calling terminal;
+unset variables are removed, and session identity/path variables are protected.
+The update applies to subsequent launches only. Running processes cannot have
+their environment changed externally.
+
+## Definition format
+
+```ini
+[Service]
+Name=Example worker
+Description=My foreground process
+ExecStart=/usr/bin/sleep 3600
+WorkingDirectory=%h
+Environment=EXAMPLE=hello world
+Restart=on-failure
+RestartDelay=3
+RestartLimit=5
+RestartInterval=60
+StopTimeout=5
+
+[Session]
+Autostart=false
+
+[Logging]
+Enabled=true
+MaxSize=5M
+KeepFiles=3
+```
+
+- `ExecStart` is required. Arguments support quotes and backslash escaping.
+  There is no implicit shell expansion, globbing or pipeline syntax. Use an
+  explicit `/bin/sh -c '...'` if you intentionally need shell behavior. `%h`
+  expands to the session home directory, `%%` to a literal percent sign.
+- `WorkingDirectory` defaults to the session home. `Environment` can be
+  repeated; values override the inherited environment for this service only.
+- `Restart` accepts `no` (default), `on-failure`, or `always`. The default
+  delay is 2 seconds, at most 5 automatic restarts within 60 seconds. A manual
+  start/restart clears the rate-limit history. Manual stop suppresses restart.
+- `StopTimeout` is in seconds (1–30; default 5). SIGTERM goes to the entire
+  process group, then SIGKILL after the timeout. A completed leader with live
+  group members is cleaned up before the next start. Stdin is `/dev/null`.
+- `Autostart` defaults to false. Logging defaults to enabled, 5 MiB and three
+  rotated files. `MaxSize` accepts bytes or K/M/G suffixes, 1 KiB to 1 GiB.
+  `KeepFiles` is the number of rotated logs (0–20). stdout/stderr are merged.
+  Unknown settings and malformed files are rejected, not silently ignored.
+
+## Session semantics and limits
+
+- The daemon inherits the entire exported environment of the process that
+  launched it, including TDE/X11/DCOP/D-Bus/agent variables if present. It
+  cannot reconstruct unexported shell variables or functions. A service can
+  use DCOP/D-Bus normally if available in the inherited session environment.
+- A private socket and lock are scoped to the normalized X11 DISPLAY value;
+  distinct displays have separate supervisors and logs. Configuration and
+  enable/disable overrides are shared by the same Unix user. Use the same
+  DISPLAY spelling and XDG paths in clients. Two simultaneous sessions on
+  the same X display are not independently supported.
+- XSMP `SaveYourself` is acknowledged without stopping services. On shutdown
+  negotiation, starts/configuration changes pause; cancellation restores normal
+  operation. Confirmed `Die` or loss of the X11/ICE connection shuts down all
+  supervised groups. The XSMP restart style is `SmRestartNever` to avoid
+  restoring the supervisor in addition to its Autostart entry.
+- The service command must stay in the foreground, not fork away as a daemon.
+  Linux child subreaping and process groups handle ordinary children. Processes
+  which deliberately escape the group (setsid/setpgid, independent D-Bus
+  activation, etc.) cannot be guaranteed to stop without cgroups. A daemon
+  SIGKILL or an external session manager forcibly killing it can also leave
+  descendants. The direct child gets a parent-death SIGTERM, not a guarantee
+  of termination. An uninterruptible kernel task can delay cleanup. TDE may
+  enforce a shorter shutdown deadline than a service's configured timeout.
+- Services that independently register with XSMP may themselves be restored
+  by TDE. Disable their own restore/autostart mechanisms to avoid duplicates.
+- No automatic user daemon restart on supervisor crash, dependency graph,
+  ExecStop, native TQt3 GUI or DCOP control interface in 0.1.0. These are future
+  additions, not silently supported settings. Runtime is Linux-specific.
+
+The automated standalone test checks process supervision and environment.
+If Xvfb is installed, a second test uses an isolated mock XSMP server to
+verify registration, restart style, logout cancellation, Die and connection
+loss. Actual login/logout behavior must also be verified on a real TDE session.

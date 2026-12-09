@@ -1,0 +1,87 @@
+#!/bin/sh
+# User-only TDE session bootstrap. No system init files are modified.
+set -eu
+umask 077
+if [ "$(id -u)" = 0 ]; then
+    echo 'Run this helper as the desktop user, not root.' >&2
+    exit 1
+fi
+here=$(dirname "$(readlink -f "$0")")
+cli="$here/tdesvc"
+daemon="$here/tde-servicesd"
+[ -x "$cli" ] && [ -x "$daemon" ] || { echo 'Install tde-services first.' >&2; exit 1; }
+autostart_dir() {
+    if [ "$#" -gt 0 ]; then
+        case "$1" in /*) printf '%s\n' "$1";; *) echo 'Autostart path must be absolute.' >&2; return 1;; esac
+    else
+        prefix=${TDEHOME:-}
+        if [ -z "$prefix" ]; then
+            if command -v tde-config >/dev/null 2>&1; then
+                prefix=$(tde-config --localprefix)
+            elif [ -x /opt/trinity/bin/tde-config ]; then
+                prefix=$(/opt/trinity/bin/tde-config --localprefix)
+            else
+                prefix="$HOME/.trinity"
+            fi
+        fi
+        case "$prefix" in /*) :;; *) echo 'Invalid TDE local prefix.' >&2; return 1;; esac
+        printf '%s/Autostart\n' "${prefix%/}"
+    fi
+}
+case ${1:-} in
+    install|remove)
+        action=$1; shift
+        [ "$#" -le 1 ] || { echo 'Specify at most one absolute Autostart directory.' >&2; exit 2; }
+        dir=$(autostart_dir "$@")
+        file="$dir/tde-services.desktop"
+        if [ -e "$file" ] || [ -L "$file" ]; then
+            [ ! -L "$file" ] && grep -qx 'X-TDE-Services-Managed=true' "$file" || { echo "Refusing to overwrite/remove unmanaged entry: $file" >&2; exit 1; }
+        fi
+        if [ "$action" = remove ]; then
+            rm -f -- "$file"
+            printf 'Removed %s\n' "$file"
+        else
+            mkdir -p -- "$dir"
+            tmp=$(mktemp "$dir/.tde-services.XXXXXX")
+            trap 'rm -f -- "$tmp"' EXIT HUP INT TERM
+            cat > "$tmp" <<'DESKTOP'
+[Desktop Entry]
+Type=Application
+Name=TDE Service Supervisor
+Comment=Start services belonging to this desktop session
+Exec=tde-services-session start
+Terminal=false
+NoDisplay=true
+X-TDE-Services-Managed=true
+DESKTOP
+            mv -f -- "$tmp" "$file"
+            printf 'Installed %s\n' "$file"
+        fi
+        ;;
+    start)
+        [ "$#" -eq 1 ] || exit 2
+        if [ -z "${DISPLAY:-}" ] || [ -z "${SESSION_MANAGER:-}" ]; then
+            echo 'DISPLAY and SESSION_MANAGER are required. Launch from a running TDE session.' >&2
+            exit 1
+        fi
+        if "$cli" daemon-status >/dev/null 2>&1; then
+            "$cli" daemon-status
+            exit 0
+        fi
+        logs=$("$cli" paths | sed -n 's/^logs=//p')
+        [ -n "$logs" ] || exit 1
+        mkdir -p -- "$logs"
+        nohup "$daemon" </dev/null >>"$logs/session.log" 2>&1 &
+        pid=$!
+        n=0
+        while [ "$n" -lt 50 ]; do
+            if "$cli" daemon-status 2>/dev/null; then exit 0; fi
+            if ! kill -0 "$pid" 2>/dev/null; then break; fi
+            sleep 0.1
+            n=$((n+1))
+        done
+        printf 'Supervisor did not become ready; inspect %s/session.log\n' "$logs" >&2
+        exit 1
+        ;;
+    *) echo 'Usage: tde-services-session install|remove [ABSOLUTE_AUTOSTART_DIRECTORY] | start' >&2; exit 2;;
+esac

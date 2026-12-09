@@ -1,0 +1,15 @@
+[Service]
+Name=Session environment probe
+Description=Print selected session variables and run in the foreground
+ExecStart=/bin/sh -c 'printf "DISPLAY=%s\nSESSION_MANAGER=%s\nDBUS_SESSION_BUS_ADDRESS=%s\nTDEHOME=%s\n" "$DISPLAY" "$SESSION_MANAGER" "$DBUS_SESSION_BUS_ADDRESS" "$TDEHOME"; exec sleep 3600'
+WorkingDirectory=%h
+Restart=no
+StopTimeout=3
+
+[Session]
+Autostart=false
+
+[Logging]
+Enabled=true
+MaxSize=1M
+KeepFiles=2

@@ -1,0 +1,18 @@
+[Service]
+Name=MPRIS OSD
+Description=Desktop music information overlay (adjust executable path if needed)
+ExecStart=/usr/bin/mpris-osd
+WorkingDirectory=%h
+Restart=on-failure
+RestartDelay=3
+RestartLimit=5
+RestartInterval=60
+StopTimeout=5
+
+[Session]
+Autostart=false
+
+[Logging]
+Enabled=true
+MaxSize=5M
+KeepFiles=3
