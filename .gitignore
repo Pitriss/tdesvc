@@ -1,0 +1,14 @@
+/build/
+/build-*/
+/dist/
+/.cache/
+/.log/
+/.tmp/
+/.patches/
+*.deb
+*.bundle
+*.log
+*.patch
+/patche.tar.gz
+__pycache__/
+*.pyc

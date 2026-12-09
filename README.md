@@ -416,3 +416,9 @@ The automated standalone test checks process supervision and environment.
 If Xvfb is installed, a second test uses an isolated mock XSMP server to
 verify registration, restart style, logout cancellation, Die and connection
 loss. Actual login/logout behavior must also be verified on a real TDE session.
+
+## Development and releases
+
+See [CHANGELOG.md](CHANGELOG.md) for reconstructed release history and
+[ci/README.md](ci/README.md) for the build matrix and release workflow.
+The project is licensed under [WTFPL v2](LICENSE).

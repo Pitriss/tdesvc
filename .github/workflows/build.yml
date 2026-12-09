@@ -1,0 +1,145 @@
+name: Build, test and release
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      rebuild_images:
+        description: Rebuild dependency images even if cached in GHCR
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.target }} / ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    continue-on-error: ${{ matrix.experimental }}
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: debian13-core
+            base: debian:13
+            suite: ''
+            arch: amd64
+            runner: ubuntu-24.04
+            experimental: false
+          - target: debian13-tde
+            base: debian:13
+            suite: trixie
+            arch: amd64
+            runner: ubuntu-24.04
+            experimental: false
+          - target: devuan6-tde
+            base: devuan/devuan:excalibur
+            suite: excalibur
+            arch: amd64
+            runner: ubuntu-24.04
+            experimental: false
+          - target: devuan6-tde
+            base: devuan/devuan:excalibur
+            suite: excalibur
+            arch: arm64
+            runner: ubuntu-24.04-arm
+            experimental: true
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Choose build image
+        id: image
+        env:
+          TARGET: ${{ matrix.target }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          key=$(sha256sum ci/Dockerfile | cut -c1-16)
+          echo "ref=ghcr.io/${GITHUB_REPOSITORY,,}-build:${TARGET}-${ARCH}-${key}" >> "$GITHUB_OUTPUT"
+      - name: Log in to GHCR (trusted refs only)
+        if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: Obtain dependency image
+        env:
+          IMAGE: ${{ steps.image.outputs.ref }}
+          BASE: ${{ matrix.base }}
+          SUITE: ${{ matrix.suite }}
+          FORCE: ${{ inputs.rebuild_images }}
+          PUBLISH: ${{ github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) }}
+        run: |
+          if [[ "$FORCE" != true ]] && docker pull "$IMAGE"; then
+            exit 0
+          fi
+          docker build --pull --build-arg "BASE_IMAGE=$BASE" --build-arg "TDE_SUITE=$SUITE" -t "$IMAGE" -f ci/Dockerfile ci
+          if [[ "$PUBLISH" == true ]]; then
+            docker push "$IMAGE"
+          fi
+      - name: Restore compiler cache
+        uses: actions/cache@v4
+        with:
+          path: .cache/ccache
+          key: ccache-${{ matrix.target }}-${{ matrix.arch }}-${{ hashFiles('ci/Dockerfile') }}-${{ github.sha }}
+          restore-keys: ccache-${{ matrix.target }}-${{ matrix.arch }}-${{ hashFiles('ci/Dockerfile') }}-
+      - name: Build, test and package as ordinary user
+        env:
+          IMAGE: ${{ steps.image.outputs.ref }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          mkdir -p .cache/ccache
+          expected=''
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then expected=${GITHUB_REF_NAME#v}; fi
+          docker run --rm --init --user "$(id -u):$(id -g)" -e HOME=/tmp -e CCACHE_DIR=/src/.cache/ccache -v "$PWD:/src" -w /src "$IMAGE" bash ci/build.sh "$TARGET" "$expected"
+      - name: Upload packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: tdesvc-${{ matrix.target }}-${{ matrix.arch }}
+          path: dist/${{ matrix.target }}-${{ matrix.arch }}/*.deb
+          if-no-files-found: error
+      - name: Upload diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: diagnostics-${{ matrix.target }}-${{ matrix.arch }}
+          path: |
+            build-ci/${{ matrix.target }}-${{ matrix.arch }}/Testing/Temporary/LastTest.log
+            dist/${{ matrix.target }}-${{ matrix.arch }}/package-contents.txt
+          if-no-files-found: ignore
+
+  release:
+    name: Publish tagged release
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: tdesvc-*
+          path: release-assets
+          merge-multiple: true
+      - name: Check required assets and publish
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          version=${GITHUB_REF_NAME#v}
+          [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          for target in debian13-core debian13-tde devuan6-tde; do
+            test -f "release-assets/tde-services_${version}_amd64_${target}.deb"
+          done
+          cd release-assets
+          sha256sum -- *.deb > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --generate-notes -- *.deb SHA256SUMS

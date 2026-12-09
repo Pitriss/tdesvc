@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+usage() { echo 'Usage: scripts/tdesvc-release prepare VERSION | publish VERSION' >&2; exit 2; }
+[[ $# == 2 ]] || usage
+action=$1
+version=${2#v}
+[[ $version =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || usage
+current=$(sed -nE 's/^project\(tde-services VERSION ([0-9]+\.[0-9]+\.[0-9]+) LANGUAGES CXX\)$/\1/p' CMakeLists.txt)
+[[ $current =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+[[ -z $(git status --porcelain) ]] || { echo 'Commit or stash local changes first.' >&2; exit 1; }
+case "$action" in
+    prepare)
+        dpkg --compare-versions "$version" gt "$current" || { echo "New version must be greater than $current." >&2; exit 1; }
+        if git show-ref --verify --quiet "refs/tags/v$version"; then echo 'Tag already exists.' >&2; exit 1; fi
+        python3 - "$current" "$version" <<'PY'
+import pathlib, sys
+old, new = sys.argv[1:]
+cmake = pathlib.Path('CMakeLists.txt')
+readme = pathlib.Path('README.md')
+s = cmake.read_text()
+r = readme.read_text()
+old_line = f'project(tde-services VERSION {old} LANGUAGES CXX)'
+old_title = f'# tde-services {old}\n'
+assert s.count(old_line) == 1 and r.count(old_title) == 1
+s = s.replace(old_line, f'project(tde-services VERSION {new} LANGUAGES CXX)')
+r = r.replace(old_title, f'# tde-services {new}\n').replace(f'tde-services_{old}_', f'tde-services_{new}_')
+cmake.write_text(s)
+readme.write_text(r)
+PY
+        git diff --check
+        echo "Prepared $version. Update CHANGELOG.md, run tests, review and commit the changes."
+        ;;
+    publish)
+        [[ $current == "$version" ]] || { echo 'Version mismatch; prepare and commit the release first.' >&2; exit 1; }
+        [[ $(git branch --show-current) == main ]] || { echo 'Publish from main.' >&2; exit 1; }
+        git fetch origin main --tags
+        git merge-base --is-ancestor origin/main HEAD || { echo 'Local main is not a fast-forward of origin/main.' >&2; exit 1; }
+        git diff --check origin/main..HEAD
+        if git show-ref --verify --quiet "refs/tags/v$version"; then
+            echo 'Tag already exists; refusing to move or overwrite it.' >&2; exit 1
+        fi
+        git tag -a "v$version" -m "Release v$version"
+        if ! git push --atomic origin main "refs/tags/v$version"; then
+            echo "Push failed; local tag v$version remains for inspection/retry. Do not force-push." >&2
+            exit 1
+        fi
+        echo "Published v$version. GitHub Actions will build, test and publish the packages."
+        ;;
+    *) usage ;;
+esac

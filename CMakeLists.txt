@@ -19,7 +19,7 @@ install(FILES completions/tde-services-session DESTINATION ${CMAKE_INSTALL_DATAR
 install(FILES man/tdesvc.1 man/tde-services-session.1 DESTINATION ${CMAKE_INSTALL_MANDIR}/man1)
 install(FILES man/tde-services.service.5 DESTINATION ${CMAKE_INSTALL_MANDIR}/man5)
 install(FILES man/tde-servicesd.8 DESTINATION ${CMAKE_INSTALL_MANDIR}/man8)
-install(FILES README.md DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/doc/tde-services)
+install(FILES README.md LICENSE CHANGELOG.md DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/doc/tde-services)
 install(DIRECTORY examples/ DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/doc/tde-services/examples)
 
 option(BUILD_GUI "Build the native TQt3/TDE GUI and KControl module" OFF)
