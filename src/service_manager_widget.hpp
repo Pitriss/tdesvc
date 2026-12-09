@@ -1,10 +1,10 @@
 #pragma once
 
 #include <tqwidget.h>
+#include <tqcstring.h>
 #include <string>
 
 struct Paths;
-class TQByteArray;
 class TQCheckBox;
 class TQHBoxLayout;
 class TQLabel;

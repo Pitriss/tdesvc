@@ -117,8 +117,12 @@ is registered as `kcm_tdeservices` and can be opened directly with
 `tdecmshell tdeservices`. Both front ends embed the same
 `ServiceManagerWidget`; there is only one implementation of the service list,
 actions, editor and log view. The standalone window remains available as an
-alternative. The KControl module performs service actions immediately and has
-no deferred Apply/Reset settings.
+alternative. The KControl module adds separate tabs for the installed manuals:
+`tdesvc(1)`, `tde-services-session(1)`, `tde-services-gui(1)`,
+`tde-services.service(5)`, `tde-services-kcm(7)` and `tde-servicesd(8)`. It
+renders the installed manual pages with `man -P cat`; install `man-db` if the
+manual tabs report that the `man` command is unavailable. The KControl module
+performs service actions immediately and has no deferred Apply/Reset settings.
 
 The GUI runs as a regular client of the existing supervisor. It uses `tdesvc`
 from PATH, so install the matching CLI before testing New/Remove. Its service

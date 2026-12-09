@@ -24,6 +24,32 @@ if "X-TDE-settings-components" not in item.get("Categories", "").split(";"):
 if not item.get("Name") or not item.get("Icon") or not item.get("Comment"):
     raise SystemExit(f"{entry}: Name, Icon and Comment are required")
 
+kcm = (root / "src" / "kcm.cpp").read_text(encoding="utf-8")
+manual_pages = (
+    'manual_tab(tabs, "tdesvc(1)", "tdesvc.1")',
+    'manual_tab(tabs, "session(1)", "tde-services-session.1")',
+    'manual_tab(tabs, "GUI(1)", "tde-services-gui.1")',
+    'manual_tab(tabs, "service(5)", "tde-services.service.5")',
+    'manual_tab(tabs, "KCM(7)", "tde-services-kcm.7")',
+    'manual_tab(tabs, "daemon(8)", "tde-servicesd.8")',
+)
+for page in manual_pages:
+    if page not in kcm:
+        raise SystemExit(f"src/kcm.cpp: missing embedded manual tab {page!r}")
+if "new TQTabWidget(this)" not in kcm or 'tabs->addTab(manager_, "Services")' not in kcm:
+    raise SystemExit("src/kcm.cpp: KControl must expose services and manuals as tabs")
+if 'execlp("man", "man", "-P", "cat"' not in kcm:
+    raise SystemExit("src/kcm.cpp: manual tabs must load installed man pages")
+for page in ("tdesvc.1", "tde-services-session.1", "tde-services-gui.1", "tde-services.service.5", "tde-services-kcm.7", "tde-servicesd.8"):
+    if not (root / "man" / page).is_file():
+        raise SystemExit(f"missing manual source: man/{page}")
+cmake_text = (root / "CMakeLists.txt").read_text(encoding="utf-8")
+if 'set(CPACK_DEBIAN_PACKAGE_SUGGESTS "bash-completion, man-db")' not in cmake_text:
+    raise SystemExit("CMakeLists.txt: package should suggest man-db for manual tabs")
+widget_header = (root / "src" / "service_manager_widget.hpp").read_text(encoding="utf-8")
+if "#include <tqcstring.h>" not in widget_header or "class TQByteArray;" in widget_header:
+    raise SystemExit("src/service_manager_widget.hpp: TQByteArray must use its TQt typedef declaration")
+
 cmake = (root / "CMakeLists.txt").read_text(encoding="utf-8")
 for required in (
     "add_executable(tde-services-gui src/gui.cpp $<TARGET_OBJECTS:tdesvc-gui-widget>)",

@@ -15,9 +15,25 @@ implementation and communicate with the existing per-session
 supervisor through
 .BR tdesvc (1).
 .SH OPERATION
-The module lists services and their state, autostart setting and process ID.
-It provides Start, Stop, Restart, Enable/Disable autostart, New, Edit, Remove,
-Reload definitions and log viewing.
+The first tab lists services and their state, autostart setting and process
+ID. It provides Start, Stop, Restart, Enable/Disable autostart, New, Edit,
+Remove, Reload definitions and log viewing.
+.PP
+Additional tabs display the installed manual pages
+.BR tdesvc (1),
+.BR tde-services-session (1),
+.BR tde-services-gui (1),
+.BR tde-services.service (5),
+.BR tde-services-kcm (7)
+and
+.BR tde-servicesd (8).
+The module formats these pages by invoking
+.BR "man -P cat" .
+Install
+.B man-db
+if the manual tabs report that the
+.B man
+command is unavailable.
 .PP
 All service operations take effect immediately. The KControl Apply, Reset
 and Defaults actions are therefore not used. Closing the Control Center does
