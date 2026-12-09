@@ -25,8 +25,8 @@
 #include <tqpopupmenu.h>
 #include <kservicegroup.h>
 #include <kservice.h>
-#include <kdesktopfile.h>
-#include <kstandarddirs.h>
+#include <tdedesktopfile.h>
+#include <tdestandarddirs.h>
 #include <set>
 
 static TQString qstr(const std::string &s) {
@@ -305,12 +305,12 @@ void ServiceManagerWidget::duplicateService() {
     modal_=false;
 }
 void ServiceManagerWidget::importDesktop(const std::string &path) {
-    if(!fs::path(path).is_absolute()||!fs::is_regular_file(path)||!KDesktopFile::isDesktopFile(qstr(path)))
+    if(!fs::path(path).is_absolute()||!fs::is_regular_file(path)||!TDEDesktopFile::isDesktopFile(qstr(path)))
         throw std::runtime_error("Select a regular .desktop file");
     if(fs::file_size(path)>GUI_DEFINITION_LIMIT)throw std::runtime_error("desktop file exceeds editor size limit");
-    // Use KDesktopFile for locale and Desktop Entry string unescaping, but
+    // Use TDEDesktopFile for locale and Desktop Entry string unescaping, but
     // deliberately do not call KRun or execute the launcher during import.
-    KDesktopFile file(qstr(path),true);
+    TDEDesktopFile file(qstr(path),true);
     if(file.readType()!="Application"||file.readBoolEntry("Hidden",false))throw std::runtime_error("The desktop file is not an active Application entry");
     DesktopImport app{str(file.readName()),str(file.readComment()),str(file.readEntry("Exec")),str(file.readIcon()),str(file.readEntry("Path")),path,
         file.readBoolEntry("Terminal",false),file.readBoolEntry("X-TDE-SubstituteUID",false)||file.readBoolEntry("X-KDE-SubstituteUID",false),file.readBoolEntry("DBusActivatable",false)};
