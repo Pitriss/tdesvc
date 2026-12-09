@@ -37,6 +37,11 @@ private slots:
     void createService();
     void editService();
     void removeService();
+    void duplicateService();
+    void importApplication();
+    void importDesktopFile();
+    void importService();
+    void exportService();
 
 private:
     Paths *paths_;
@@ -48,6 +53,7 @@ private:
     TQPushButton *create_;
     TQPushButton *edit_;
     TQPushButton *remove_;
+    TQPushButton *duplicate_, *import_, *export_;
     TQPushButton *reload_;
     TQPushButton *refresh_;
     TQPushButton *start_;
@@ -77,4 +83,6 @@ private:
     void populate(const std::string &output);
     void updateControls();
     void updateLog(bool force);
+    void openNewDefinition(const std::string &suggestedId,const std::string &body,bool duplicate);
+    void importDesktop(const std::string &path);
 };

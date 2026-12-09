@@ -1,4 +1,4 @@
-.TH TDE-SERVICES-GUI 1 "December 9, 2026" "tde-services 0.6.0" "User Commands"
+.TH TDE-SERVICES-GUI 1 "December 9, 2026" "tde-services 0.6.1" "User Commands"
 .SH NAME
 tde-services-gui \- graphical manager for TDE session services
 .SH SYNOPSIS
@@ -49,7 +49,28 @@ In Source text mode, a context-sensitive suggestions panel offers supported
 section names, directive names, enumerated values, defaults and help.  Press
 Ctrl+Space to focus suggestions; select a suggestion and press Enter or double
 click it to insert it.  The editor does not guess the target program's command
-line arguments.
+line arguments. Syntax highlighting distinguishes section headers, comments,
+known and unknown directives without changing the saved text. The General
+page has a Browse button which replaces the executable while preserving
+arguments. The Tray page has a native TDE icon chooser and preview.
+.PP
+.B Duplicate...
+opens a copy under a new identifier and display name. The
+.B Import...
+menu accepts an application from the TDE menu, a desktop file or an existing
+service definition. Imports and copies open the editor before creation;
+autostart defaults to false, and no existing definition is overwritten. For
+desktop entries, input-file/URL field codes are omitted; standalone %i, %c,
+%k and literal %% are expanded. Unsupported shell syntax, embedded field
+codes, terminal, substitute-user and D-Bus-activated launchers are rejected.
+A tray proxy with the desktop icon is optional. No command is executed during
+import.
+.PP
+.B Export...
+writes the selected definition unchanged, including Environment values, to a
+new local service file outside the active services directory. Logs and
+autostart overrides are not exported. Creation and export require atomic
+hard-link support and never replace an existing file.
 .PP
 Saving validates the definition with the supervisor's configuration parser,
 atomically replaces the file and

@@ -1,4 +1,4 @@
-#include "gui_files.hpp"
+#include "editor_import.hpp"
 #include "service_manager_widget.hpp"
 #include "definition_editor.hpp"
 
@@ -21,6 +21,13 @@
 #include <tqtooltip.h>
 #include <tqstringlist.h>
 #include <tqcstring.h>
+#include <tqfiledialog.h>
+#include <tqpopupmenu.h>
+#include <kservicegroup.h>
+#include <kservice.h>
+#include <kdesktopfile.h>
+#include <kstandarddirs.h>
+#include <set>
 
 static TQString qstr(const std::string &s) {
     return TQString::fromUtf8(s.data(), static_cast<int>(s.size()));
@@ -33,17 +40,30 @@ static std::string str(const TQString &s) {
 
 ServiceManagerWidget::ServiceManagerWidget(TQWidget *parent)
     : TQWidget(parent), paths_(new Paths), list_(0), log_(0), logLabel_(0), status_(0),
-      follow_(0), create_(0), edit_(0), remove_(0), reload_(0), refresh_(0),
+      follow_(0), create_(0), edit_(0), remove_(0), duplicate_(0), import_(0), export_(0), reload_(0), refresh_(0),
       start_(0), stop_(0), restart_(0), auto_(0), process_(0), timer_(0),
       connected_(false), modal_(false), overflow_(false) {
     TQVBoxLayout *layout = new TQVBoxLayout(this, 8, 6);
     TQHBoxLayout *commands = new TQHBoxLayout(layout, 4);
     create_ = button(commands, this, "New", TQ_SLOT(createService()));
     edit_ = button(commands, this, "Edit", TQ_SLOT(editService()));
+    duplicate_ = button(commands, this, "Duplicate...", TQ_SLOT(duplicateService()));
     remove_ = button(commands, this, "Remove", TQ_SLOT(removeService()));
     commands->addStretch(1);
-    reload_ = button(commands, this, "Reload definitions", TQ_SLOT(reloadServices()));
-    refresh_ = button(commands, this, "Refresh", TQ_SLOT(refresh()));
+    TQHBoxLayout *files = new TQHBoxLayout(layout,4);
+    import_ = new TQPushButton("Import...",this);files->addWidget(import_);
+    TQPopupMenu *imports=new TQPopupMenu(import_);
+    imports->insertItem("Application from TDE menu...",this,TQ_SLOT(importApplication()));
+    imports->insertItem("Desktop file...",this,TQ_SLOT(importDesktopFile()));
+    imports->insertItem("Service definition...",this,TQ_SLOT(importService()));
+    import_->setPopup(imports);
+    export_ = button(files,this,"Export...",TQ_SLOT(exportService()));
+    TQToolTip::add(duplicate_,"Copy the selected definition under a new identifier; autostart is disabled by default.");
+    TQToolTip::add(import_,"Import an application launcher or a service definition; review it before saving.");
+    TQToolTip::add(export_,"Export the selected definition as-is, including Environment values; no logs or overrides.");
+    files->addStretch(1);
+    reload_ = button(files, this, "Reload definitions", TQ_SLOT(reloadServices()));
+    refresh_ = button(files, this, "Refresh", TQ_SLOT(refresh()));
     TQToolTip::add(reload_, "Reload all service definitions from disk into the supervisor. Does not restart running services.");
     TQToolTip::add(refresh_, "Refresh the GUI: update service states, PIDs and logs without reloading definitions.");
 
@@ -227,6 +247,130 @@ void ServiceManagerWidget::editService() {
     modal_ = false;
 }
 
+// Use the actual TDE menu hierarchy (including per-user menu edits), rather
+// than scanning /usr/share/applications and guessing which entries are visible.
+static void collectMenuApps(KServiceGroup *group,const std::string &prefix,
+                            std::map<std::string,std::string> &apps,std::set<std::string> &seen,unsigned depth=0) {
+    if(!group||depth>32||!seen.insert(str(group->relPath())).second)return;
+    KServiceGroup::List entries=group->entries(true,true,false);
+    for(KServiceGroup::List::ConstIterator it=entries.begin();it!=entries.end();++it) {
+        KSycocaEntry *entry=*it;
+        if(!entry)continue;
+        if(entry->isType(KST_KServiceGroup)) {
+            auto *child=static_cast<KServiceGroup*>(entry);
+            collectMenuApps(child,prefix+str(child->caption())+" / ",apps,seen,depth+1);
+        }else if(entry->isType(KST_KService)) {
+            auto *app=static_cast<KService*>(entry);
+            if(!app->isValid()||app->type()!="Application"||app->noDisplay())continue;
+            auto rel=app->desktopEntryPath();TQString path=rel;
+            if(!fs::path(str(rel)).is_absolute()) {
+                path=locate("xdgdata-apps",rel);
+                if(path.isEmpty())path=locate("apps",rel);
+            }
+            if(path.isEmpty())continue;
+            apps.emplace(prefix+str(app->name())+" ["+str(rel)+"]",str(path));
+        }
+    }
+}
+void ServiceManagerWidget::openNewDefinition(const std::string &suggestedId,const std::string &body,bool duplicate) {
+    // The calling slot keeps refresh suspended until the entire dialog closes.
+    bool ok=false;
+    TQString name=TQInputDialog::getText("New service","New service identifier:",TQLineEdit::Normal,qstr(suggestedId),&ok,this);
+    if(!ok)return;
+    auto id=str(name);
+    if(!valid_name(id))throw std::runtime_error("Use letters, digits, dot, underscore or hyphen; start with a letter or digit (max 80 characters).");
+    fs::path path=paths_->config/"services"/(id+".service");
+    struct stat st{};
+    if(lstat(path.c_str(),&st)==0||errno!=ENOENT)throw std::runtime_error("Service identifier already exists or is inaccessible: "+id);
+    auto overridePath=paths_->config/"overrides"/id;
+    if(lstat(overridePath.c_str(),&st)==0||errno!=ENOENT)throw std::runtime_error("An autostart override already exists for this identifier; choose a different name");
+    if(body.size()>GUI_DEFINITION_LIMIT||body.find('\0')!=std::string::npos||str(qstr(body))!=body)
+        throw std::runtime_error("definition is oversized or not valid UTF-8");
+    ServiceDefinitionEditor dialog(this,path.string(),editor_prepare_import(body,id,duplicate));
+    while(dialog.exec()==TQDialog::Accepted) {
+        try {
+            if(lstat(overridePath.c_str(),&st)==0||errno!=ENOENT)throw std::runtime_error("An autostart override appeared for this identifier; choose another name");
+            write_new_gui_definition(path,dialog.body());
+            selectNext_=id;run("reload");return;
+        }catch(const std::exception &e){showError(e.what());return;}
+    }
+}
+void ServiceManagerWidget::duplicateService() {
+    auto id=selected();if(id.empty()||!task_.empty()||modal_)return;
+    modal_=true;
+    try {
+        auto body=read_gui_file(paths_->config/"services"/(id+".service"),GUI_DEFINITION_LIMIT);
+        openNewDefinition(suggested_service_id(id.substr(0,75)+"-copy"),body,true);
+    }catch(const std::exception &e){showError(e.what());}
+    modal_=false;
+}
+void ServiceManagerWidget::importDesktop(const std::string &path) {
+    if(!fs::path(path).is_absolute()||!fs::is_regular_file(path)||!KDesktopFile::isDesktopFile(qstr(path)))
+        throw std::runtime_error("Select a regular .desktop file");
+    if(fs::file_size(path)>GUI_DEFINITION_LIMIT)throw std::runtime_error("desktop file exceeds editor size limit");
+    // Use KDesktopFile for locale and Desktop Entry string unescaping, but
+    // deliberately do not call KRun or execute the launcher during import.
+    KDesktopFile file(qstr(path),true);
+    if(file.readType()!="Application"||file.readBoolEntry("Hidden",false))throw std::runtime_error("The desktop file is not an active Application entry");
+    DesktopImport app{str(file.readName()),str(file.readComment()),str(file.readEntry("Exec")),str(file.readIcon()),str(file.readEntry("Path")),path,
+        file.readBoolEntry("Terminal",false),file.readBoolEntry("X-TDE-SubstituteUID",false)||file.readBoolEntry("X-KDE-SubstituteUID",false),file.readBoolEntry("DBusActivatable",false)};
+    // Validate before asking whether the application should get a proxy icon.
+    auto body=desktop_definition(app,false);
+    int answer=TQMessageBox::question(this,"Tray proxy","Create a tray proxy using the application icon?\nChoose No for an ordinary desktop service or an application with its own tray.",TQMessageBox::Yes,TQMessageBox::No|TQMessageBox::Default,TQMessageBox::Cancel|TQMessageBox::Escape);
+    if(answer==TQMessageBox::Cancel)return;
+    if(answer==TQMessageBox::Yes)body=desktop_definition(app,true);
+    openNewDefinition(suggested_service_id(fs::path(path).stem().string()),body,false);
+}
+void ServiceManagerWidget::importApplication() {
+    if(!task_.empty()||modal_)return;
+    modal_=true;
+    try {
+        std::map<std::string,std::string> apps;std::set<std::string> seen;
+        auto root=KServiceGroup::root();collectMenuApps(root,"",apps,seen);
+        if(apps.empty())throw std::runtime_error("No application entries found in the TDE menu; try Import > Desktop file");
+        TQStringList labels;for(const auto &app:apps)labels<<qstr(app.first);
+        bool ok=false;
+        auto label=TQInputDialog::getItem("Import application","Select an application from the TDE menu:",labels,0,false,&ok,this);
+        if(ok)importDesktop(apps.at(str(label)));
+    }catch(const std::exception &e){showError(e.what());}
+    modal_=false;
+}
+void ServiceManagerWidget::importDesktopFile() {
+    if(!task_.empty()||modal_)return;
+    modal_=true;
+    try {
+        auto path=TQFileDialog::getOpenFileName("/usr/share/applications","Desktop files (*.desktop)",this,0,"Import desktop file");
+        if(!path.isEmpty())importDesktop(str(path));
+    }catch(const std::exception &e){showError(e.what());}
+    modal_=false;
+}
+void ServiceManagerWidget::importService() {
+    if(!task_.empty()||modal_)return;
+    modal_=true;
+    try {
+        auto picked=TQFileDialog::getOpenFileName(qstr(env("HOME")),"Service definitions (*.service)",this,0,"Import service definition");
+        if(!picked.isEmpty()) {
+            fs::path path=str(picked);auto body=read_gui_file(path,GUI_DEFINITION_LIMIT);
+            openNewDefinition(suggested_service_id(path.stem().string()),body,false);
+        }
+    }catch(const std::exception &e){showError(e.what());}
+    modal_=false;
+}
+void ServiceManagerWidget::exportService() {
+    auto id=selected();if(id.empty()||!task_.empty()||modal_)return;
+    modal_=true;
+    try {
+        auto picked=TQFileDialog::getSaveFileName(qstr((fs::path(env("HOME"))/(id+".service")).string()),"Service definitions (*.service)",this,0,"Export definition (includes Environment values)");
+        if(!picked.isEmpty()) {
+            fs::path path=str(picked);if(path.extension()!=".service")path+=".service";
+            if(fs::weakly_canonical(path.parent_path())==fs::weakly_canonical(paths_->config/"services"))throw std::runtime_error("Choose a folder outside the active services directory; use Duplicate to make another service");
+            auto body=read_gui_file(paths_->config/"services"/(id+".service"),GUI_DEFINITION_LIMIT);
+            write_new_gui_definition(path,body);
+            status_->setText(qstr("Exported "+path.string()));
+        }
+    }catch(const std::exception &e){showError(e.what());}
+    modal_=false;
+}
 void ServiceManagerWidget::removeService() {
     std::string id = selected();
     if (id.empty() || !task_.empty()) return;
@@ -351,6 +495,9 @@ void ServiceManagerWidget::updateControls() {
     reload_->setEnabled(ready);
     refresh_->setEnabled(idle);
     edit_->setEnabled(selectedReady);
+    duplicate_->setEnabled(selectedReady);
+    import_->setEnabled(ready);
+    export_->setEnabled(selectedReady);
     remove_->setEnabled(selectedReady && !active);
     start_->setEnabled(selectedReady && !active);
     stop_->setEnabled(selectedReady && active);

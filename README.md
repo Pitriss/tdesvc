@@ -1,4 +1,4 @@
-# tde-services 0.6.0
+# tde-services 0.6.1
 
 User-level, session-bound service supervisor for Devuan Excalibur / Trinity
 Desktop Environment (TDE). The supervisor and CLI are native C++17 programs
@@ -15,7 +15,7 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j2
 ctest --test-dir build --output-on-failure
 (cd build && cpack -G DEB)
-sudo apt install ./build/tde-services_0.6.0_amd64.deb
+sudo apt install ./build/tde-services_0.6.1_amd64.deb
 ```
 
 On architectures other than amd64 the package suffix changes. Alternatively,
@@ -149,7 +149,12 @@ list and recent log snapshot (last 64 KiB of the current file) refresh every
 mode. The text editor offers context-sensitive section names, keys, choices,
 defaults and help; Ctrl+Space focuses the suggestions, and Enter or double
 click inserts the selected suggestion. It does not guess the arguments of the
-program in ExecStart. Switching from text to Form requires valid INI; no edits
+program in ExecStart. Source text highlights section headers, comments and
+known/unknown directives using the TDE palette; the highlighting is not saved
+into the service file. The General page provides a Browse button next to
+ExecStart which replaces only the executable and preserves existing arguments.
+The Tray page offers the native TDE icon chooser and a live icon preview.
+Switching from text to Form requires valid INI; no edits
 are discarded if validation fails. Form edits preserve untouched directives,
 comments and ordering. The Tray page disables proxy-only controls outside proxy
 mode; saving after leaving proxy mode removes its incompatible directives.
@@ -163,7 +168,24 @@ replacing the definition. Save requests a reload, not a restart. If reload fails
 on disk and the old running definition is retained by the daemon until a
 successful reload. The editor refuses oversized/non-UTF-8 files or detected
 external changes. New creates a disabled no-op skeleton; select Edit to set
-the actual command. Removal requires confirmation and an inactive service.
+the actual command. **Duplicate...** copies a selected definition under a new
+identifier, with its display Name changed to that identifier. **Import...**
+can select an application from the real TDE menu, open a `.desktop` file, or
+import a `.service` definition. Imports and duplicates open the editor for
+review before creating a file; autostart defaults to false and runtime state,
+logs and existing autostart overrides are not copied. Existing definitions are
+never overwritten. Desktop import copies the program arguments, localized
+Name and Comment, and optional working directory. File/URL field codes are
+omitted (no input file); standalone `%i`, `%c`, `%k` and literal `%%` are
+expanded. Unsupported shell syntax, embedded field codes, terminal, elevated
+and D-Bus-activated launchers are rejected rather than silently converted.
+The optional tray proxy uses the desktop icon; no window title is guessed.
+Check the command's foreground behavior before starting it. **Export...**
+copies the selected definition byte-for-byte, including Environment values,
+to a new local `.service` file outside the active services directory. Export
+never includes logs or overrides and refuses to overwrite an existing file.
+Creation and export require a filesystem supporting atomic hard-link creation.
+Removal requires confirmation and an inactive service.
 Closing the GUI does not stop any service or the supervisor. There is no
 new tray daemon or Autostart entry. Use `BUILD_GUI=OFF` (the default) for a
 core-only build without TDE libraries.
@@ -387,7 +409,7 @@ When built with `-DBUILD_GUI=ON`, the package installs the
 - Services that independently register with XSMP may themselves be restored
   by TDE. Disable their own restore/autostart mechanisms to avoid duplicates.
 - No automatic user daemon restart on supervisor crash, dependency graph,
-  ExecStop or DCOP control interface in 0.6.0. These are future
+  ExecStop or DCOP control interface in 0.6.1. These are future
   additions, not silently supported settings. Runtime is Linux-specific.
 
 The automated standalone test checks process supervision and environment.

@@ -1,4 +1,4 @@
-#include "editor_model.hpp"
+#include "editor_import.hpp"
 #include "definition_editor.hpp"
 #include "window_match.hpp"
 #include <tqmetaobject.h>
@@ -20,12 +20,49 @@
 #include <tqwidgetstack.h>
 #include <tqcstring.h>
 #include <tqfont.h>
+#include <tqfiledialog.h>
+#include <tqsyntaxhighlighter.h>
+#include <tqpixmap.h>
+#include <tqpalette.h>
+#include <tdeglobal.h>
+#include <kiconloader.h>
+#include <kicondialog.h>
 
 static TQString qstr(const std::string &s) {return TQString::fromUtf8(s.data(),static_cast<int>(s.size()));}
 static std::string str(const TQString &s) {TQCString v=s.utf8();return std::string(v.data()?v.data():"",v.length());}
 static TQLabel *plainLabel(const TQString &text,TQWidget *parent) {
     TQLabel *label=new TQLabel(text,parent);label->setTextFormat(TQt::PlainText);return label;
 }
+// TQSyntaxHighlighter colors only the displayed paragraphs. Source remains
+// PlainText; comments, values and undo history are not rewritten.
+class ServiceSyntaxHighlighter : public TQSyntaxHighlighter {
+public:
+    explicit ServiceSyntaxHighlighter(TQTextEdit *edit):TQSyntaxHighlighter(edit){}
+    int highlightParagraph(const TQString &line,int previous) override {
+        auto text=str(line),t=trim(text);auto sections=editor_sections();
+        if(t.empty())return previous>0?previous:0;
+        auto *edit=textEdit();TQFont font=edit->font();
+        const TQColor fg=edit->colorGroup().text(),bg=edit->colorGroup().base();
+        // Use theme text for all text. The accent is mixed with text to remain
+        // readable in both dark and light TDE palettes.
+        const TQColor accent=edit->colorGroup().highlight();
+        const TQColor emphasis((2*fg.red()+accent.red())/3,(2*fg.green()+accent.green())/3,(2*fg.blue()+accent.blue())/3);
+        const TQColor comment((3*fg.red()+bg.red())/4,(3*fg.green()+bg.green())/4,(3*fg.blue()+bg.blue())/4);
+        const bool dark=(299*bg.red()+587*bg.green()+114*bg.blue())<128000;
+        const TQColor invalid=dark?TQColor(255,155,145):TQColor(155,30,30);
+        if(t[0]=='#'||t[0]==';'){font.setItalic(true);setFormat(0,line.length(),font,comment);return previous>0?previous:0;}
+        if(t[0]=='['){
+            auto section=editor_section(text);auto it=std::find(sections.begin(),sections.end(),section);
+            font.setBold(true);setFormat(0,line.length(),font,it==sections.end()?invalid:emphasis);
+            return it==sections.end()?0:static_cast<int>(it-sections.begin())+1;
+        }
+        int eq=line.find('=');
+        const auto section=previous>0&&static_cast<size_t>(previous)<=sections.size()?sections[previous-1]:std::string();
+        bool known=eq>=0&&editor_field(section,trim(str(line.left(eq))));
+        font.setBold(true);setFormat(0,eq>=0?eq:line.length(),font,known?emphasis:invalid);
+        return previous>0?previous:0;
+    }
+};
 static int formPage(const EditorField &f) {
     if(std::string(f.section)=="Tray")return 3;
     if(std::string(f.section)=="Session")return 4;
@@ -75,6 +112,18 @@ ServiceDefinitionEditor::ServiceDefinitionEditor(TQWidget *parent,const std::str
             pageLayouts[p]->addWidget(plainLabel(qstr(f.help),page));pageLayouts[p]->addWidget(label);pageLayouts[p]->addWidget(field,1);
         } else {
             TQHBoxLayout *row=new TQHBoxLayout(pageLayouts[p],6);label->setMinimumWidth(140);row->addWidget(label);row->addWidget(field,1);
+            if(f.id()=="Service.ExecStart") {
+                auto *browse=new TQPushButton("Browse...",page);browse->setAutoDefault(false);row->addWidget(browse);
+                connect(browse,TQ_SIGNAL(clicked()),this,TQ_SLOT(browseProgram()));
+                TQToolTip::add(browse,"Select an executable file. Keep the existing command arguments.");
+            }
+            if(f.id()=="Tray.Icon") {
+                iconPreview_=plainLabel("",page);iconPreview_->setFixedSize(32,32);iconPreview_->setAlignment(TQt::AlignCenter);row->addWidget(iconPreview_);
+                iconButton_=new TQPushButton("Choose icon...",page);iconButton_->setAutoDefault(false);row->addWidget(iconButton_);
+                connect(iconButton_,TQ_SIGNAL(clicked()),this,TQ_SLOT(chooseIcon()));
+                connect(field,TQ_SIGNAL(textChanged(const TQString&)),this,TQ_SLOT(updateIconPreview()));
+                TQToolTip::add(iconButton_,"Choose an icon from the TDE theme or an image file.");
+            }
             if(f.id()=="Tray.WindowMatch"){detectButton_=new TQPushButton("Detect...",page);detectButton_->setAutoDefault(false);row->addWidget(detectButton_);connect(detectButton_,TQ_SIGNAL(clicked()),this,TQ_SLOT(detectWindow()));TQToolTip::add(detectButton_,"Click a window to fill its class, instance and escaped title regex. Escape or right click cancels.");}
         }
     }
@@ -86,6 +135,7 @@ ServiceDefinitionEditor::ServiceDefinitionEditor(TQWidget *parent,const std::str
     TQHBoxLayout *sourceLayout=new TQHBoxLayout(sourcePage,0,6);
     source_=new TQTextEdit(sourcePage);source_->setTextFormat(TQt::PlainText);source_->setWordWrap(TQTextEdit::NoWrap);
     TQFont mono("monospace");mono.setStyleHint(TQFont::TypeWriter);source_->setFont(mono);
+    highlighter_=new ServiceSyntaxHighlighter(source_);
     sourceLayout->addWidget(source_,3);
     TQWidget *side=new TQWidget(sourcePage);TQVBoxLayout *sideLayout=new TQVBoxLayout(side,0,4);sourceLayout->addWidget(side,2);
     sideLayout->addWidget(plainLabel("Suggestions (Ctrl+Space)",side));
@@ -108,6 +158,7 @@ ServiceDefinitionEditor::ServiceDefinitionEditor(TQWidget *parent,const std::str
     loadSource(original);
     try {loadForm(original);setMode(true);}catch(const std::exception &e){setMode(false);showProblem(e.what());}
 }
+ServiceDefinitionEditor::~ServiceDefinitionEditor() {delete highlighter_;}
 void ServiceDefinitionEditor::showProblem(const std::string &message) {error_->setText(qstr(message));}
 void ServiceDefinitionEditor::setMode(bool form) {
     form_=form;formButton_->setEnabled(!form);sourceButton_->setEnabled(form);accel_->setEnabled(!form);
@@ -167,8 +218,40 @@ void ServiceDefinitionEditor::updateTray() {
     if(!desktop)mode->setCurrentItem(0);
     mode->setEnabled(desktop);labels_.at("Tray.Mode")->setEnabled(desktop);
     bool proxy=desktop&&mode->currentText()=="proxy";
-    detectButton_->setEnabled(proxy);
+    detectButton_->setEnabled(proxy);iconButton_->setEnabled(proxy);iconPreview_->setEnabled(proxy);
+    updateIconPreview();
     for(const auto &f:editor_fields())if(proxy_only(f)){fields_.at(f.id())->setEnabled(proxy);labels_.at(f.id())->setEnabled(proxy);}
+}
+void ServiceDefinitionEditor::browseProgram() {
+    auto *field=static_cast<TQLineEdit*>(fields_.at("Service.ExecStart"));
+    try {
+        std::string start="/usr/bin";auto command=str(field->text());
+        if(!trim(command).empty()) {
+            auto executable=replace_home(argv_parse(command).front(),env("HOME"));
+            auto path=find_program(executable,get_env());if(!path.empty()&&fs::path(path).is_absolute())start=fs::path(path).parent_path().string();
+        }
+        auto picked=TQFileDialog::getOpenFileName(qstr(start),"All files (*)",this,0,"Select executable");
+        if(picked.isEmpty())return;
+        auto path=str(picked);
+        if(!fs::path(path).is_absolute()||!fs::is_regular_file(path)||access(path.c_str(),X_OK)!=0)
+            throw std::runtime_error("Select an executable regular file");
+        field->setText(qstr(editor_select_program(command,path)));showProblem("");
+    }catch(const std::exception &e){showProblem(e.what());}
+}
+void ServiceDefinitionEditor::chooseIcon() {
+    auto picked=TDEIconDialog::getIcon(TDEIcon::Small,TDEIcon::Any,false,0,false,this,"Select tray icon");
+    if(picked.isEmpty())return;
+    try {
+        auto name=str(picked);if(trim(name)!=name)throw std::runtime_error("icon path has surrounding whitespace");
+        static_cast<TQLineEdit*>(fields_.at("Tray.Icon"))->setText(qstr(service_literal(name)));showProblem("");
+    }catch(const std::exception &e){showProblem(e.what());}
+}
+void ServiceDefinitionEditor::updateIconPreview() {
+    auto name=replace_home(str(static_cast<TQLineEdit*>(fields_.at("Tray.Icon"))->text()),env("HOME"));
+    if(name.empty()){iconPreview_->clear();return;}
+    auto pix=TDEGlobal::iconLoader()->loadIcon(qstr(name),TDEIcon::Small,24,TDEIcon::DefaultState,0,true);
+    if(pix.isNull()){iconPreview_->setText("?");return;}
+    iconPreview_->setPixmap(pix);
 }
 void ServiceDefinitionEditor::detectWindow() {
     showProblem("Click the target window with the crosshair. Escape or right click cancels.");

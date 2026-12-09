@@ -69,3 +69,32 @@ inline void save_gui_definition(const fs::path &path,const std::string &original
             throw std::runtime_error(err("replace definition"));
     } catch(...) {if(fd>=0)close(fd);unlink(temp.data());throw;}
 }
+
+// New definitions and exports are published atomically without overwriting
+// existing files (including symlinks), even if another editor races us.
+inline void write_new_gui_definition(const fs::path &path,const std::string &body) {
+    if(body.size()>GUI_DEFINITION_LIMIT||body.find('\0')!=std::string::npos)
+        throw std::runtime_error("invalid or oversized definition");
+    std::istringstream input(body);(void)parse_spec(input,path);
+    auto pattern=(path.parent_path()/".new-XXXXXX").string();
+    std::vector<char> temp(pattern.begin(),pattern.end());temp.push_back(0);
+    int fd=mkstemp(temp.data());
+    if(fd<0)throw std::runtime_error(err("create temporary definition"));
+    try {
+        size_t pos=0;
+        while(pos<body.size()) {
+            ssize_t n=write(fd,body.data()+pos,body.size()-pos);
+            if(n<0&&errno==EINTR)continue;
+            if(n<=0)throw std::runtime_error(err("write definition"));
+            pos+=static_cast<size_t>(n);
+        }
+        if(fsync(fd)<0)throw std::runtime_error(err("sync definition"));
+        int result=close(fd);fd=-1;
+        if(result<0)throw std::runtime_error(err("close definition"));
+        if(link(temp.data(),path.c_str())<0) {
+            if(errno==EEXIST)throw std::runtime_error("file already exists: "+path.string());
+            throw std::runtime_error(err("publish "+path.string()));
+        }
+    }catch(...){if(fd>=0)close(fd);unlink(temp.data());throw;}
+    unlink(temp.data());
+}
