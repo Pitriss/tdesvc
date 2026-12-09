@@ -1,5 +1,6 @@
 #include "gui_files.hpp"
 #include "service_manager_widget.hpp"
+#include "definition_editor.hpp"
 
 #include <tqmetaobject.h>
 #include <private/tqucom_p.h>
@@ -205,30 +206,10 @@ void ServiceManagerWidget::editService() {
         std::string original = read_gui_file(path, GUI_DEFINITION_LIMIT);
         if (str(qstr(original)) != original)
             throw std::runtime_error("definition is not valid UTF-8; use an external editor");
-        TQDialog dialog(this, "definition-editor", true);
-        dialog.setCaption(qstr("Edit " + id));
-        TQVBoxLayout *layout = new TQVBoxLayout(&dialog, 8, 6);
-        TQLabel *label = new TQLabel(qstr(path.string()), &dialog);
-        label->setTextFormat(TQt::PlainText);
-        layout->addWidget(label);
-        TQTextEdit *editor = new TQTextEdit(&dialog);
-        editor->setTextFormat(TQt::PlainText);
-        editor->setWordWrap(TQTextEdit::NoWrap);
-        editor->setText(qstr(original));
-        layout->addWidget(editor, 1);
-        TQHBoxLayout *buttons = new TQHBoxLayout(layout, 4);
-        buttons->addStretch(1);
-        TQPushButton *save = new TQPushButton("Save and reload", &dialog);
-        TQPushButton *cancel = new TQPushButton("Cancel", &dialog);
-        buttons->addWidget(save);
-        buttons->addWidget(cancel);
-        connect(save, TQ_SIGNAL(clicked()), &dialog, TQ_SLOT(accept()));
-        connect(cancel, TQ_SIGNAL(clicked()), &dialog, TQ_SLOT(reject()));
-        dialog.resize(720, 520);
+        ServiceDefinitionEditor dialog(this, path.string(), original);
         while (dialog.exec() == TQDialog::Accepted) {
             try {
-                std::string body = str(editor->text());
-                if (!body.empty() && body.back() != '\n') body += '\n';
+                std::string body = dialog.body();
                 save_gui_definition(path, original, body);
                 modal_ = false;
                 run("reload");

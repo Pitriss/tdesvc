@@ -1,4 +1,4 @@
-# tde-services 0.4.1
+# tde-services 0.5.0
 
 User-level, session-bound service supervisor for Devuan Excalibur / Trinity
 Desktop Environment (TDE). The supervisor and CLI are native C++17 programs
@@ -15,7 +15,7 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j2
 ctest --test-dir build --output-on-failure
 (cd build && cpack -G DEB)
-sudo apt install ./build/tde-services_0.4.1_amd64.deb
+sudo apt install ./build/tde-services_0.5.0_amd64.deb
 ```
 
 On architectures other than amd64 the package suffix changes. Alternatively,
@@ -144,9 +144,17 @@ performs service actions immediately and has no deferred Apply/Reset settings.
 The GUI runs as a regular client of the existing supervisor. It uses `tdesvc`
 from PATH, so install the matching CLI before testing New/Remove. Its service
 list and recent log snapshot (last 64 KiB of the current file) refresh every
-1.5 seconds; Follow log can be disabled. Editing uses the same INI parser as
-the daemon and validates before atomically replacing the definition. Save
-requests a reload, not a restart. If reload fails, the edited file remains
+1.5 seconds; Follow log can be disabled. The editor offers a structured Form
+(General, Environment, Restart, Tray, Session and Logging) and a Source text
+mode. The text editor offers context-sensitive section names, keys, choices,
+defaults and help; Ctrl+Space focuses the suggestions, and Enter or double
+click inserts the selected suggestion. It does not guess the arguments of the
+program in ExecStart. Switching from text to Form requires valid INI; no edits
+are discarded if validation fails. Form edits preserve untouched directives,
+comments and ordering. The Tray page disables proxy-only controls outside proxy
+mode; saving after leaving proxy mode removes its incompatible directives.
+Editing uses the same INI parser as the daemon and validates before atomically
+replacing the definition. Save requests a reload, not a restart. If reload fails, the edited file remains
 on disk and the old running definition is retained by the daemon until a
 successful reload. The editor refuses oversized/non-UTF-8 files or detected
 external changes. New creates a disabled no-op skeleton; select Edit to set
@@ -355,7 +363,7 @@ When built with `-DBUILD_GUI=ON`, the package installs the
 - Services that independently register with XSMP may themselves be restored
   by TDE. Disable their own restore/autostart mechanisms to avoid duplicates.
 - No automatic user daemon restart on supervisor crash, dependency graph,
-  ExecStop or DCOP control interface in 0.4.1. These are future
+  ExecStop or DCOP control interface in 0.5.0. These are future
   additions, not silently supported settings. Runtime is Linux-specific.
 
 The automated standalone test checks process supervision and environment.
