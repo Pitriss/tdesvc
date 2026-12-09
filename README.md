@@ -1,4 +1,4 @@
-# tde-services 0.2.0
+# tde-services 0.3.0
 
 User-level, session-bound service supervisor for Devuan Excalibur / Trinity
 Desktop Environment (TDE). The supervisor and CLI are native C++17 programs
@@ -14,14 +14,14 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j2
 ctest --test-dir build --output-on-failure
 (cd build && cpack -G DEB)
-sudo apt install ./build/tde-services_0.2.0_amd64.deb
+sudo apt install ./build/tde-services_0.3.0_amd64.deb
 ```
 
 On architectures other than amd64 the package suffix changes. Alternatively,
 `sudo cmake --install build --prefix /usr/local` installs without packaging.
 The .deb does not register a system daemon or automatically modify anyone's
 Autostart directory. The package uses the Debian 13 runtime ABI (Devuan 6 is
-based on Debian 13); native installation on Devuan is still to be verified.
+based on Debian 13); the 0.2.0 build and package were tested on Devuan 6 with TDE R14.2.0.
 
 ## Activate in TDE (as the desktop user, never root)
 
@@ -94,7 +94,7 @@ Existing files are never overwritten. The command does not start, enable or
 reload services; edit the definition first, then reload the running daemon.
 Any existing enable/disable override for that name is left unchanged.
 
-## Native TDE GUI (optional)
+## Native TDE GUI and KControl module (optional)
 
 Install the TQt3 and TDE development packages from your existing TDE repository.
 On Devuan Excalibur with the current TDE development repository:
@@ -106,6 +106,19 @@ cmake --build build -j2
 ctest --test-dir build --output-on-failure
 ./build/tde-services-gui
 ```
+
+After installing the generated DEB package, open the KControl module with
+`tdecmshell tdeservices` or select **TDE Control Center → TDE Components →
+User Services**.
+
+The optional TDE build creates both the standalone `tde-services-gui` window and
+a KControl module named **User Services** under **TDE Components**. The module
+is registered as `kcm_tdeservices` and can be opened directly with
+`tdecmshell tdeservices`. Both front ends embed the same
+`ServiceManagerWidget`; there is only one implementation of the service list,
+actions, editor and log view. The standalone window remains available as an
+alternative. The KControl module performs service actions immediately and has
+no deferred Apply/Reset settings.
 
 The GUI runs as a regular client of the existing supervisor. It uses `tdesvc`
 from PATH, so install the matching CLI before testing New/Remove. Its service
@@ -120,6 +133,16 @@ the actual command. Removal requires confirmation and an inactive service.
 Closing the GUI does not stop any service or the supervisor. There is no
 new tray daemon or Autostart entry. Use `BUILD_GUI=OFF` (the default) for a
 core-only build without TDE libraries.
+
+## Bash completion
+
+The package installs completion definitions for `tdesvc` and
+`tde-services-session` in `/usr/share/bash-completion/completions/`. Install
+Debian's `bash-completion` package to enable them in interactive Bash shells.
+Service names are read directly from the user service-definition directory,
+so completion also works when the supervisor is not running and never starts it. The `import-environment` command completes exported environment
+variable names, and the session helper completes its `start`, `install` and
+`remove` subcommands.
 
 ## CLI
 
@@ -212,10 +235,11 @@ man tdesvc
 man tde-services-session
 man 8 tde-servicesd
 man 5 tde-services.service
+man 7 tde-services-kcm
 ```
 
-When built with `-DBUILD_GUI=ON`, the package also installs the
-`tde-services-gui(1)` manual page.
+When built with `-DBUILD_GUI=ON`, the package installs the
+`tde-services-gui(1)` and `tde-services-kcm(7)` manual pages.
 
 ## Session semantics and limits
 
@@ -244,7 +268,7 @@ When built with `-DBUILD_GUI=ON`, the package also installs the
 - Services that independently register with XSMP may themselves be restored
   by TDE. Disable their own restore/autostart mechanisms to avoid duplicates.
 - No automatic user daemon restart on supervisor crash, dependency graph,
-  ExecStop or DCOP control interface in 0.2.0. These are future
+  ExecStop or DCOP control interface in 0.3.0. These are future
   additions, not silently supported settings. Runtime is Linux-specific.
 
 The automated standalone test checks process supervision and environment.

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=User Services
+Comment=Manage services belonging to the current TDE session
+Exec=tdecmshell tdeservices
+Icon=system-run
+Terminal=false
+Categories=Qt;TDE;X-TDE-settings-components;
+Keywords=user services;session services;service supervisor;autostart;daemon;
+X-TDE-Library=tdeservices
+X-TDE-ParentApp=kcontrol

@@ -1,0 +1,13 @@
+# bash-completion for tde-services-session
+
+_tde_services_session() {
+    local cur prev words cword
+    _init_completion || return
+    if (( cword == 1 )); then
+        COMPREPLY=( $(compgen -W 'start install remove' -- "$cur") )
+    elif (( cword == 2 )) && [[ ${words[1]} == install || ${words[1]} == remove ]]; then
+        COMPREPLY=( $(compgen -d -- "$cur") )
+    fi
+}
+
+complete -F _tde_services_session tde-services-session

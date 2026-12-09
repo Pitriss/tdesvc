@@ -1,4 +1,4 @@
-.TH TDE-SERVICES-GUI 1 "December 8, 2026" "tde-services 0.2.0" "User Commands"
+.TH TDE-SERVICES-GUI 1 "December 8, 2026" "tde-services 0.3.0" "User Commands"
 .SH NAME
 tde-services-gui \- graphical manager for TDE session services
 .SH SYNOPSIS
@@ -44,12 +44,15 @@ requires confirmation and is available only for an inactive service.  It
 removes the definition and its autostart override while retaining logs.
 Closing the GUI has no effect on services or the supervisor.
 .SH BUILD
-The GUI is optional and is built with
+The standalone GUI and the KControl module are built with
 .B -DBUILD_GUI=ON
-when configuring CMake.  It requires the TQt3 and TDE development headers,
-libraries and meta-object compiler.  The default
+when configuring CMake.  They share one service-management widget and
+require the TQt3 and TDE development headers, libraries and meta-object
+compiler.  The default
 .B BUILD_GUI=OFF
-build has no TQt3/TDE GUI dependency.
+build has no TQt3/TDE GUI dependency.  The same interface is available in
+KControl under TDE Components as User Services; see
+.BR tde-services-kcm (7).
 .SH EXIT STATUS
 The application returns the TQt event-loop status.  If construction of the
 main window fails, it prints an error and returns 1.

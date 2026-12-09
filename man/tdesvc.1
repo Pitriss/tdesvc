@@ -1,4 +1,4 @@
-.TH TDESVC 1 "December 8, 2026" "tde-services 0.2.0" "User Commands"
+.TH TDESVC 1 "December 8, 2026" "tde-services 0.3.0" "User Commands"
 .SH NAME
 tdesvc \- control services belonging to the current desktop session
 .SH SYNOPSIS
@@ -27,6 +27,13 @@ work without a running supervisor; so do the local log-reading operations
 The
 .B remove
 command requires a running supervisor.
+.SH BASH COMPLETION
+The package installs Bash completion definitions for the commands and service
+name arguments.  Service names are obtained from the output of
+.BR "tdesvc list" ;
+completion does not start the supervisor.  The
+.B import-environment
+command completes exported environment variable names.
 .SH COMMANDS
 .TP
 .B list

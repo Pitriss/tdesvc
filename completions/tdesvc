@@ -1,0 +1,53 @@
+# bash-completion for tdesvc
+
+_tdesvc_service_names() {
+    local config_home=${XDG_CONFIG_HOME:-}
+    if [[ -z "$config_home" || "$config_home" != /* ]]; then
+        [[ ${HOME:-} == /* ]] || return 0
+        config_home=${HOME}/.config
+    fi
+    local dir="$config_home/tde-services/services"
+    local file name
+    [[ -d "$dir" ]] || return 0
+    for file in "$dir"/*.service; do
+        [[ -f "$file" ]] || continue
+        name=${file##*/}
+        name=${name%.service}
+        [[ "$name" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$ ]] || continue
+        printf '%s\n' "$name"
+    done
+}
+
+_tdesvc() {
+    local cur prev words cword
+    _init_completion || return
+
+    local commands='list daemon-status reload shutdown environment start stop restart status enable disable new remove logs import-environment paths --help --version'
+    if (( cword == 1 )); then
+        COMPREPLY=( $(compgen -W "$commands" -- "$cur") )
+        return
+    fi
+
+    case ${words[1]} in
+        start|stop|restart|status|enable|disable|remove)
+            if (( cword == 2 )); then
+                COMPREPLY=( $(compgen -W "$(_tdesvc_service_names)" -- "$cur") )
+            fi
+            ;;
+        logs)
+            if (( cword == 2 )); then
+                local choices="-f $(_tdesvc_service_names)"
+                COMPREPLY=( $(compgen -W "$choices" -- "$cur") )
+            elif (( cword == 3 )) && [[ ${words[2]} == -f ]]; then
+                COMPREPLY=( $(compgen -W "$(_tdesvc_service_names)" -- "$cur") )
+            fi
+            ;;
+        import-environment)
+            COMPREPLY=( $(compgen -e -- "$cur") )
+            ;;
+        --help|--version|new|list|daemon-status|reload|shutdown|environment|paths)
+            ;;
+    esac
+}
+
+complete -F _tdesvc tdesvc
