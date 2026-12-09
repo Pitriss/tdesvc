@@ -2,7 +2,7 @@
 Type=Application
 Name=User Services
 Comment=Manage services belonging to the current TDE session
-Exec=tdecmshell tdeservices
+Exec=tdecmshell kcm_tdeservices
 Icon=system-run
 Terminal=false
 Categories=Qt;TDE;X-TDE-settings-components;

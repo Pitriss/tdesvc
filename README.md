@@ -108,13 +108,13 @@ ctest --test-dir build --output-on-failure
 ```
 
 After installing the generated DEB package, open the KControl module with
-`tdecmshell tdeservices` or select **TDE Control Center → TDE Components →
+`tdecmshell kcm_tdeservices` or select **TDE Control Center → TDE Components →
 User Services**.
 
 The optional TDE build creates both the standalone `tde-services-gui` window and
 a KControl module named **User Services** under **TDE Components**. The module
 is registered as `kcm_tdeservices` and can be opened directly with
-`tdecmshell tdeservices`. Both front ends embed the same
+`tdecmshell kcm_tdeservices`. Both front ends embed the same
 `ServiceManagerWidget`; there is only one implementation of the service list,
 actions, editor and log view. The standalone window remains available as an
 alternative. The KControl module adds separate tabs for the installed manuals:

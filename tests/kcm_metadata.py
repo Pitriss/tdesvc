@@ -12,7 +12,7 @@ with entry.open(encoding="utf-8") as handle:
 item = config["Desktop Entry"]
 expected = {
     "Type": "Application",
-    "Exec": "tdecmshell tdeservices",
+    "Exec": "tdecmshell kcm_tdeservices",
     "X-TDE-Library": "tdeservices",
     "X-TDE-ParentApp": "kcontrol",
 }
