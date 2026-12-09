@@ -48,7 +48,9 @@ jobs:
             runner: ubuntu-24.04
             experimental: false
           - target: devuan6-tde
-            base: devuan/devuan:excalibur
+            # The official image failed to execute on a native ARM64 runner.
+            # Pin the community multiarch image index; this target stays experimental.
+            base: arfshl/devuan:excalibur@sha256:628ac02d4433478aa9fd879749014777a1eb8aeb42b09db6d95cf0fa15a652a7
             suite: excalibur
             arch: arm64
             runner: ubuntu-24.04-arm
@@ -62,8 +64,10 @@ jobs:
         env:
           TARGET: ${{ matrix.target }}
           ARCH: ${{ matrix.arch }}
+          BASE: ${{ matrix.base }}
+          SUITE: ${{ matrix.suite }}
         run: |
-          key=$(sha256sum ci/Dockerfile | cut -c1-16)
+          key=$( { sha256sum ci/Dockerfile; printf '%s\n' "$BASE" "$SUITE"; } | sha256sum | cut -c1-16)
           echo "ref=ghcr.io/${GITHUB_REPOSITORY,,}-build:${TARGET}-${ARCH}-${key}" >> "$GITHUB_OUTPUT"
       - name: Log in to GHCR (trusted refs only)
         if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
@@ -75,13 +79,30 @@ jobs:
           IMAGE: ${{ steps.image.outputs.ref }}
           BASE: ${{ matrix.base }}
           SUITE: ${{ matrix.suite }}
+          ARCH: ${{ matrix.arch }}
           FORCE: ${{ inputs.rebuild_images }}
           PUBLISH: ${{ github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) }}
         run: |
-          if [[ "$FORCE" != true ]] && docker pull "$IMAGE"; then
+          platform="linux/$ARCH"
+          verify_image_arch() {
+            local actual
+            actual=$(docker image inspect --format '{{.Architecture}}' "$IMAGE")
+            if [[ "$actual" != "$ARCH" ]]; then
+              echo "Unexpected image architecture: $actual (expected $ARCH)" >&2
+              return 1
+            fi
+            actual=$(docker run --rm --platform "$platform" --entrypoint dpkg "$IMAGE" --print-architecture)
+            if [[ "$actual" != "$ARCH" ]]; then
+              echo "Unexpected rootfs architecture: $actual (expected $ARCH)" >&2
+              return 1
+            fi
+          }
+          if [[ "$FORCE" != true ]] && docker pull --platform "$platform" "$IMAGE"; then
+            verify_image_arch
             exit 0
           fi
-          docker build --pull --build-arg "BASE_IMAGE=$BASE" --build-arg "TDE_SUITE=$SUITE" -t "$IMAGE" -f ci/Dockerfile ci
+          docker build --platform "$platform" --pull --build-arg "BASE_IMAGE=$BASE" --build-arg "TDE_SUITE=$SUITE" -t "$IMAGE" -f ci/Dockerfile ci
+          verify_image_arch
           if [[ "$PUBLISH" == true ]]; then
             docker push "$IMAGE"
           fi
