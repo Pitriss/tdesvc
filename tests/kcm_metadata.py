@@ -44,8 +44,8 @@ for page in ("tdesvc.1", "tde-services-session.1", "tde-services-gui.1", "tde-se
     if not (root / "man" / page).is_file():
         raise SystemExit(f"missing manual source: man/{page}")
 cmake_text = (root / "CMakeLists.txt").read_text(encoding="utf-8")
-if 'set(CPACK_DEBIAN_PACKAGE_SUGGESTS "bash-completion, man-db")' not in cmake_text:
-    raise SystemExit("CMakeLists.txt: package should suggest man-db for manual tabs")
+if 'set(CPACK_DEBIAN_PACKAGE_SUGGESTS "bash-completion, man-db, tdebase-trinity-bin")' not in cmake_text:
+    raise SystemExit("CMakeLists.txt: package should suggest bash completion, man-db and the optional TDE tray proxy helper")
 widget_header = (root / "src" / "service_manager_widget.hpp").read_text(encoding="utf-8")
 if "#include <tqcstring.h>" not in widget_header or "class TQByteArray;" in widget_header:
     raise SystemExit("src/service_manager_widget.hpp: TQByteArray must use its TQt typedef declaration")

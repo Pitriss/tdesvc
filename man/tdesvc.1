@@ -1,4 +1,4 @@
-.TH TDESVC 1 "December 8, 2026" "tde-services 0.3.0" "User Commands"
+.TH TDESVC 1 "December 9, 2026" "tde-services 0.4.0" "User Commands"
 .SH NAME
 tdesvc \- control services belonging to the current desktop session
 .SH SYNOPSIS
@@ -37,7 +37,8 @@ command completes exported environment variable names.
 .SH COMMANDS
 .TP
 .B list
-List known services with their state, autostart setting and process ID.
+List known services with their state, autostart setting, process ID, service
+type and tray mode.
 Possible states are
 .BR stopped ,
 .BR running ,
@@ -57,8 +58,9 @@ is used only when the supervisor was explicitly started with
 .TP
 .B status
 .I SERVICE
-Print the selected service's configured name and description, state,
-autostart setting, PID, process-group ID and last exit or supervisor event.
+Print the selected service's configured name and description, type, tray mode,
+tray icon, state, autostart setting, PID, process-group ID and last exit or
+supervisor event.
 .TP
 .B start
 .I SERVICE

@@ -1,4 +1,4 @@
-.TH TDE-SERVICESD 8 "December 8, 2026" "tde-services 0.3.0" "User Session Services"
+.TH TDE-SERVICESD 8 "December 9, 2026" "tde-services 0.4.0" "User Session Services"
 .SH NAME
 tde-servicesd \- supervise user services for a TDE desktop session
 .SH SYNOPSIS
@@ -51,8 +51,11 @@ directory is selected before execution.  Standard input is connected to
 When logging is enabled, standard output and standard error are merged into the
 service log; otherwise both are discarded.
 .PP
-The daemon is a Linux child subreaper.  It supervises the direct child and
-ordinary descendants that remain in the process group.  A program that
+The daemon is a Linux child subreaper.  For ordinary services it supervises
+the direct child and ordinary descendants that remain in the process group.
+For desktop proxy services it starts the application through TDE's
+.BR ksystraycmd (1)
+helper and supervises the wrapper and target in the same process group.  A program that
 forks into the background or deliberately escapes the process group is not a
 supported service command.  Without cgroups, descendants that call
 .B setsid()

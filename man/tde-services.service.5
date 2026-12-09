@@ -1,8 +1,9 @@
-.TH TDE-SERVICES.SERVICE 5 "December 8, 2026" "tde-services 0.3.0" "File Formats"
+.TH TDE-SERVICES.SERVICE 5 "December 9, 2026" "tde-services 0.4.0" "File Formats"
 .SH NAME
 tde-services.service \- service definition format for tde-services
 .SH DESCRIPTION
-A service definition describes one foreground process supervised by
+A service definition describes one foreground process or desktop application
+supervised by
 .BR tde-servicesd (8).
 Definitions are plain-text files with the
 .I .service
@@ -37,6 +38,14 @@ filename.  It does not change the service identifier.
 .TP
 .B Description
 Optional descriptive text.  Defaults to an empty string.
+.TP
+.B Type
+Service type. Accepted values are
+.B simple
+(the default) and
+.B desktop .
+The latter marks a graphical application running in the inherited TDE session.
+It does not change the process model or detach the application from the session.
 .TP
 .B ExecStart
 Required command and argument list.  The first word is the executable; the
@@ -110,6 +119,67 @@ Rate-limit window in seconds.  Range: 1 to 86400.  Default: 60.
 .B StopTimeout
 Seconds to wait after sending SIGTERM to the process group before sending
 SIGKILL.  Range: 1 to 30.  Default: 5.
+.SS [Tray]
+This optional section controls tray integration for desktop applications.
+Any key other than
+.B Mode
+requires
+.BR Mode=proxy .
+.TP
+.B Mode
+Tray mode. Accepted values are
+.B none
+(the default),
+.B native
+or
+.BR proxy .
+.B native
+starts the application directly and leaves tray registration to the application.
+.B proxy
+starts it through TDE's
+.BR ksystraycmd (1),
+which docks an ordinary application window even when the application has no
+native tray support. Proxy mode requires
+.BR Service.Type=desktop .
+.TP
+.B Icon
+Optional icon for the proxy tray entry. When set, the supervisor passes
+.B --icon
+and
+.B --ownicon
+to
+.BR ksystraycmd .
+The value may be a TDE icon-theme name or an absolute image path. If omitted,
+the target window's own icon is used. The
+.B %h
+substitution is supported.
+.TP
+.B WindowMatch
+Optional regular expression matched against the target window title. Use this
+when an application creates splash screens or multiple windows. If omitted,
+.B ksystraycmd
+uses the first window that appears. The
+.B %h
+substitution is supported.
+.TP
+.B StartHidden
+Whether the target window is hidden into the tray after it appears. Accepted
+boolean values are the same as for
+.BR Autostart .
+Default: true. Maps to
+.BR ksystraycmd --hidden .
+.TP
+.B OnTop
+Ask the window manager to keep the target window above other windows. Accepted
+boolean values are the same as for
+.BR Autostart .
+Default: false. Maps to
+.BR ksystraycmd --ontop .
+.PP
+When the proxy process remains running, Kicker can re-embed its existing tray
+window after the panel restarts; the target application does not need to be
+restarted. Stopping the service terminates the proxy and its application as
+members of the supervised process group.
 .SS [Session]
 .TP
 .B Autostart
@@ -153,9 +223,13 @@ The following substitutions are applied to each argument in
 .BR ExecStart ,
 the
 .B WorkingDirectory
-value and each
+value, each
 .B Environment
-value when the service is launched:
+value and the
+.B Tray.Icon
+and
+.B Tray.WindowMatch
+values when the service is launched:
 .TP
 .B %h
 The home directory from the supervisor's inherited environment.
@@ -183,7 +257,9 @@ Rotated files use numeric suffixes such as
 and so on.  The number retained is controlled by
 .BR KeepFiles .
 .PP
-The supervisor can manage ordinary child processes that remain in the service
+For desktop proxy services, the supervisor manages both the ksystraycmd
+wrapper and its target application in the same service process group. The
+supervisor can manage ordinary child processes that remain in the service
 process group.  A process that daemonizes or deliberately escapes the group
 cannot be guaranteed to stop.  The supervisor does not use cgroups and does
 not implement dependency ordering or an
@@ -194,6 +270,7 @@ command.
 [Service]
 Name=Example worker
 Description=Background worker for the current desktop session
+Type=simple
 ExecStart=/usr/bin/example-worker --foreground --profile "Quiet room"
 WorkingDirectory=%h
 Environment=EXAMPLE_MODE=desktop session
@@ -202,6 +279,9 @@ RestartDelay=3
 RestartLimit=5
 RestartInterval=60
 StopTimeout=5
+
+[Tray]
+Mode=none
 
 [Session]
 Autostart=false

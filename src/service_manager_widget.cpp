@@ -50,6 +50,8 @@ ServiceManagerWidget::ServiceManagerWidget(TQWidget *parent)
     list_->addColumn("State", 120);
     list_->addColumn("Autostart", 100);
     list_->addColumn("PID", 80);
+    list_->addColumn("Type", 90);
+    list_->addColumn("Tray", 90);
     list_->setAllColumnsShowFocus(true);
     list_->setSorting(0);
     connect(list_, TQ_SIGNAL(selectionChanged()), this, TQ_SLOT(selectionChanged()));
@@ -334,13 +336,15 @@ void ServiceManagerWidget::populate(const std::string &output) {
     list_->blockSignals(true);
     list_->clear();
     std::istringstream input(output);
-    std::string line, id, state, enabled, pid;
+    std::string line, id, state, enabled, pid, type, tray;
     std::getline(input, line);
     TQListViewItem *chosen = 0;
     while (std::getline(input, line)) {
         std::istringstream row(line);
+        type = "-"; tray = "-";
         if (!(row >> id >> state >> enabled >> pid) || !valid_name(id)) continue;
-        TQListViewItem *item = new TQListViewItem(list_, qstr(id), qstr(state), qstr(enabled), qstr(pid));
+        row >> type >> tray;
+        TQListViewItem *item = new TQListViewItem(list_, qstr(id), qstr(state), qstr(enabled), qstr(pid), qstr(type), qstr(tray));
         if (id == wanted) chosen = item;
     }
     if (!chosen) chosen = list_->firstChild();

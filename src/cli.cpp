@@ -23,6 +23,7 @@ static void new_service(const Paths &p,const std::string &name) {
     const std::string body=
         "[Service]\nName="+name+"\n"
         "Description=\n"
+        "# Type=simple (default) or desktop for a GUI application.\n"
         "# Replace this no-op with the foreground command to supervise.\n"
         "ExecStart=/bin/true\n"
         "WorkingDirectory=%h\n"
@@ -31,7 +32,15 @@ static void new_service(const Paths &p,const std::string &name) {
         "RestartDelay=2\n"
         "RestartLimit=5\n"
         "RestartInterval=60\n"
-        "StopTimeout=5\n\n"
+        "StopTimeout=5\n"
+        "# Type=desktop\n\n"
+        "# GUI tray options (uncomment the Type line above and this section).\n"
+        "# [Tray]\n"
+        "# Mode=proxy\n"
+        "# Icon=utilities-terminal\n"
+        "# WindowMatch=^My Application$\n"
+        "# StartHidden=true\n"
+        "# OnTop=false\n\n"
         "[Session]\nAutostart=false\n\n"
         "[Logging]\nEnabled=true\nMaxSize=5M\nKeepFiles=3\n";
     auto pattern=(dir/".new-XXXXXX").string();
