@@ -1,4 +1,4 @@
-# tde-services 0.6.1
+# tde-services 0.6.2
 
 User-level, session-bound service supervisor for Devuan Excalibur / Trinity
 Desktop Environment (TDE). The supervisor and CLI are native C++17 programs
@@ -15,7 +15,7 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j2
 ctest --test-dir build --output-on-failure
 (cd build && cpack -G DEB)
-sudo apt install ./build/tde-services_0.6.1_amd64.deb
+sudo apt install ./build/tde-services_0.6.2_amd64.deb
 ```
 
 On architectures other than amd64 the package suffix changes. Alternatively,

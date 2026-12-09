@@ -5,7 +5,7 @@ source archive and the 17 incremental patches. Commit dates record the
 reconstruction, not the original development dates. Historical tags preserve
 the source states; they are not claims of historical CI runs.
 
-## Unreleased
+## 0.6.2
 
 - Add WTFPL v2 license, GitHub Actions CI and release tooling.
 - Build one shared Devuan 6 / Debian 13 TDE package per architecture, with
