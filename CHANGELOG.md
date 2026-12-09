@@ -8,8 +8,11 @@ the source states; they are not claims of historical CI runs.
 ## Unreleased
 
 - Add WTFPL v2 license, GitHub Actions CI and release tooling.
-- Build Debian 13 core and Debian 13 / Devuan 6 TDE packages; experimental
-  Devuan arm64 build. Publish packages for future version tags after tests pass.
+- Build one shared Devuan 6 / Debian 13 TDE package per architecture, with
+  installation and ABI verification on both distributions. Keep Debian core
+  as a regression check; arm64 remains experimental. Publish only verified
+  packages for future version tags.
+- Use the current TQt pkg-config module (`tqt-mt`) without obsolete `tqt.pc`.
 
 ## 0.6.1
 

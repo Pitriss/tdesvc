@@ -35,12 +35,6 @@ jobs:
             arch: amd64
             runner: ubuntu-24.04
             experimental: false
-          - target: debian13-tde
-            base: debian:13
-            suite: trixie
-            arch: amd64
-            runner: ubuntu-24.04
-            experimental: false
           - target: devuan6-tde
             base: devuan/devuan:excalibur
             suite: excalibur
@@ -121,10 +115,11 @@ jobs:
           expected=''
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then expected=${GITHUB_REF_NAME#v}; fi
           docker run --rm --init --user "$(id -u):$(id -g)" -e HOME=/tmp -e CCACHE_DIR=/src/.cache/ccache -v "$PWD:/src" -w /src "$IMAGE" bash ci/build.sh "$TARGET" "$expected"
-      - name: Upload packages
+      - name: Upload candidate package
+        if: matrix.target == 'devuan6-tde'
         uses: actions/upload-artifact@v4
         with:
-          name: tdesvc-${{ matrix.target }}-${{ matrix.arch }}
+          name: candidate-${{ matrix.arch }}
           path: dist/${{ matrix.target }}-${{ matrix.arch }}/*.deb
           if-no-files-found: error
       - name: Upload diagnostics
@@ -137,17 +132,74 @@ jobs:
             dist/${{ matrix.target }}-${{ matrix.arch }}/package-contents.txt
           if-no-files-found: ignore
 
+  compatibility:
+    name: Install same DEB on Devuan 6 and Debian 13 / ${{ matrix.arch }}
+    needs: build
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    continue-on-error: ${{ matrix.experimental }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+            devuan_base: devuan/devuan:excalibur
+            experimental: false
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            devuan_base: arfshl/devuan:excalibur@sha256:628ac02d4433478aa9fd879749014777a1eb8aeb42b09db6d95cf0fa15a652a7
+            experimental: true
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: candidate-${{ matrix.arch }}
+          path: candidate
+      - name: Install and verify identical package on both distributions
+        id: verify
+        env:
+          ARCH: ${{ matrix.arch }}
+          DEVUAN_BASE: ${{ matrix.devuan_base }}
+        run: |
+          set -euo pipefail
+          version=$(sed -nE 's/^project\(tde-services VERSION ([0-9]+\.[0-9]+\.[0-9]+) LANGUAGES CXX\)$/\1/p' CMakeLists.txt)
+          [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          package="tde-services_${version}_${ARCH}.deb"
+          test -f "candidate/$package"
+          sha256sum "candidate/$package" > candidate.sha256
+          for suite in excalibur trixie; do
+            case "$suite" in
+              excalibur) base=$DEVUAN_BASE ;;
+              trixie) base=debian:13 ;;
+            esac
+            image="tdesvc-runtime-${suite}-${ARCH}"
+            docker build --platform "linux/$ARCH" --pull --target runtime --build-arg "BASE_IMAGE=$base" --build-arg "TDE_SUITE=$suite" -t "$image" -f ci/Dockerfile ci
+            [[ $(docker image inspect --format '{{.Architecture}}' "$image") == "$ARCH" ]]
+            docker run --rm --init --platform "linux/$ARCH" --user 0:0 -v "$PWD/ci:/ci:ro" -v "$PWD/candidate:/packages:ro" "$image" bash /ci/install-test.sh "/packages/$package" "$version" "$ARCH"
+            sha256sum --check candidate.sha256
+          done
+          echo "package=candidate/$package" >> "$GITHUB_OUTPUT"
+      - name: Upload compatibility-verified release package
+        uses: actions/upload-artifact@v4
+        with:
+          name: tdesvc-verified-${{ matrix.arch }}
+          path: ${{ steps.verify.outputs.package }}
+          if-no-files-found: error
+
   release:
     name: Publish tagged release
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    needs: build
+    needs: [build, compatibility]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@v4
         with:
-          pattern: tdesvc-*
+          pattern: tdesvc-verified-*
           path: release-assets
           merge-multiple: true
       - name: Check required assets and publish
@@ -158,9 +210,11 @@ jobs:
           set -euo pipefail
           version=${GITHUB_REF_NAME#v}
           [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          for target in debian13-core debian13-tde devuan6-tde; do
-            test -f "release-assets/tde-services_${version}_amd64_${target}.deb"
-          done
           cd release-assets
-          sha256sum -- *.deb > SHA256SUMS
-          gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --generate-notes -- *.deb SHA256SUMS
+          assets=("tde-services_${version}_amd64.deb")
+          test -f "${assets[0]}"
+          if [[ -f "tde-services_${version}_arm64.deb" ]]; then
+            assets+=("tde-services_${version}_arm64.deb")
+          fi
+          sha256sum -- "${assets[@]}" > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --generate-notes -- "${assets[@]}" SHA256SUMS

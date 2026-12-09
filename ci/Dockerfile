@@ -1,10 +1,10 @@
 ARG BASE_IMAGE=debian:13
-FROM ${BASE_IMAGE}
+FROM ${BASE_IMAGE} AS runtime
 ARG TDE_SUITE=
 ARG TDE_MIRROR=http://mirror.ppa.trinitydesktop.org/trinity/deb
 LABEL org.opencontainers.image.source="https://github.com/Pitriss/tdesvc"
 ENV DEBIAN_FRONTEND=noninteractive
-RUN apt-get update && apt-get install -y --no-install-recommends build-essential cmake pkg-config dpkg-dev file python3 bash ca-certificates curl gnupg util-linux procps xvfb libx11-6 libxtst6 libsm-dev libice-dev libxcb1-dev ccache && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl gnupg util-linux && rm -rf /var/lib/apt/lists/*
 # TDE R14.2 development packages are in the preliminary testing builds (PTB).
 # Bootstrap only the official archive key, pinned by its full fingerprint.
 # The upstream APT redirector may use HTTP; Release signatures and package
@@ -22,9 +22,17 @@ RUN set -eu; if [ -n "$TDE_SUITE" ]; then \
       chmod 0644 /usr/share/keyrings/tdesvc-trinity.gpg; \
       rm -rf "$keyhome"; \
       printf 'deb [signed-by=/usr/share/keyrings/tdesvc-trinity.gpg] %s/trinity-testing %s deps main\n' "$TDE_MIRROR" "$TDE_SUITE" > /etc/apt/sources.list.d/tde.list; \
-      apt-get -o Acquire::Retries=3 update; \
-      apt-get install -y --no-install-recommends libtqt3-mt-dev libtqt3-headers tqt3-dev-tools tdelibs14-trinity-dev tde-cmake; \
-      rm -rf /var/lib/apt/lists/*; \
     fi
 ENV PATH=/opt/trinity/bin:${PATH}
 WORKDIR /src
+
+# Default stage: build tools. The runtime stage intentionally has no TDE
+# development packages or application libraries that could mask missing Depends.
+FROM runtime AS build
+ARG TDE_SUITE=
+RUN set -eu; apt-get -o Acquire::Retries=3 update; \
+    apt-get install -y --no-install-recommends build-essential cmake pkg-config dpkg-dev file python3 bash procps xvfb libx11-6 libxtst6 libsm-dev libice-dev libxcb1-dev ccache; \
+    if [ -n "$TDE_SUITE" ]; then \
+      apt-get install -y --no-install-recommends libtqt3-mt-dev libtqt3-headers tqt3-dev-tools tdelibs14-trinity-dev tde-cmake; \
+    fi; \
+    rm -rf /var/lib/apt/lists/*

@@ -23,6 +23,9 @@ On architectures other than amd64 the package suffix changes. Alternatively,
 The .deb does not register a system daemon or automatically modify anyone's
 Autostart directory. The package uses the Debian 13 runtime ABI (Devuan 6 is
 based on Debian 13); the 0.3.0 build and package were tested on Devuan 6 with TDE R14.2.0.
+CI release candidates are built once per architecture on Devuan 6 and must
+pass installation and ABI checks on both Devuan 6 and Debian 13 before
+publication. See [CI and release workflow](ci/README.md).
 
 ## Activate in TDE (as the desktop user, never root)
 

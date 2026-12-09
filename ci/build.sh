@@ -8,7 +8,7 @@ fi
 target=${1:?usage: ci/build.sh TARGET [EXPECTED_VERSION]}
 case "$target" in
     debian13-core) gui=OFF ;;
-    debian13-tde|devuan6-tde) gui=ON ;;
+    devuan6-tde) gui=ON ;;
     *) echo "Unknown build target: $target" >&2; exit 2 ;;
 esac
 version=$(sed -nE 's/^project\(tde-services VERSION ([0-9]+\.[0-9]+\.[0-9]+) LANGUAGES CXX\)$/\1/p' CMakeLists.txt)
@@ -28,15 +28,16 @@ fi
 cmake -S . -B "$build" "${args[@]}"
 cmake --build "$build" --parallel "${BUILD_JOBS:-$(nproc)}"
 ctest --test-dir "$build" --output-on-failure --no-tests=error
+# The core build is a regression check only, never a release package.
+if [[ $gui == OFF ]]; then exit 0; fi
 (cd "$build" && cpack -G DEB)
 package="$build/tde-services_${version}_${arch}.deb"
 [[ -f $package ]]
 [[ $(dpkg-deb -f "$package" Version) == "$version" ]]
 [[ $(dpkg-deb -f "$package" Architecture) == "$arch" ]]
 [[ $(dpkg-deb -f "$package" Package) == tde-services ]]
-# Different distributions and GUI/core variants have the same internal package
-# name and version; distinguish their release asset filenames instead.
-asset="$output/tde-services_${version}_${arch}_${target}.deb"
+# One candidate package per architecture, independent of the destination OS.
+asset="$output/tde-services_${version}_${arch}.deb"
 cp "$package" "$asset"
 dpkg-deb -I "$asset"
 dpkg-deb -c "$asset" > "$output/package-contents.txt"

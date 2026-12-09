@@ -31,7 +31,8 @@ if(BUILD_GUI)
     message(FATAL_ERROR "TDE tde_install_libtool_file() macro is unavailable; install tde-cmake")
   endif()
 
-  pkg_check_modules(TQT REQUIRED IMPORTED_TARGET tqt-mt tqt)
+  # R14.2 merged tqtinterface into TQt; tqt-mt.pc exports its flags.
+  pkg_check_modules(TQT REQUIRED IMPORTED_TARGET tqt-mt)
   # Current Trinity TQt pkg-config files may advertise a legacy include path
   # which is not shipped by Devuan. CMake rejects that path on imported targets.
   get_target_property(TQT_INCLUDE_DIRS PkgConfig::TQT INTERFACE_INCLUDE_DIRECTORIES)
