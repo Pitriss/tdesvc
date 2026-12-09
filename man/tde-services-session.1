@@ -1,0 +1,116 @@
+.TH TDE-SERVICES-SESSION 1 "December 8, 2026" "tde-services 0.2.0" "User Commands"
+.SH NAME
+tde-services-session \- integrate the user service supervisor with TDE Autostart
+.SH SYNOPSIS
+.B tde-services-session install
+.RI [ AUTOSTART-DIRECTORY ]
+.br
+.B tde-services-session remove
+.RI [ AUTOSTART-DIRECTORY ]
+.br
+.B tde-services-session start
+.SH DESCRIPTION
+.B tde-services-session
+is the per-user TDE session helper for
+.BR tde-servicesd (8).
+It manages one desktop entry in the user's TDE Autostart directory and starts
+the supervisor from an already-running TDE session.  It does not modify system
+init configuration or require root privileges.
+.PP
+Run the helper as the desktop user, never as root.  The helper expects
+.B tdesvc
+and
+.B tde-servicesd
+to be installed beside the helper executable.
+.SH COMMANDS
+.TP
+.B install
+.RI [ AUTOSTART-DIRECTORY ]
+Install
+.I tde-services.desktop
+in the selected TDE Autostart directory.  If the directory is omitted, the
+helper uses
+.BR TDEHOME /Autostart
+when TDEHOME is set; otherwise it asks
+.B tde-config --localprefix
+and appends
+.IR /Autostart .
+If tde-config is unavailable, it falls back to
+.IR $HOME/.trinity/Autostart .
+The optional directory must be an absolute path.
+.PP
+The helper creates or updates only its own desktop entry.  It refuses to
+replace a symbolic link or an existing entry without the marker
+.BR X-TDE-Services-Managed=true .
+Installation does not start the supervisor in the current session; use
+.B start
+for that.
+.TP
+.B remove
+.RI [ AUTOSTART-DIRECTORY ]
+Remove the managed
+.I tde-services.desktop
+entry from the selected Autostart directory.  The same default path and
+absolute-path rule as for
+.B install
+apply.  An unmanaged file or symbolic link is not removed.  Removing the entry
+does not stop a supervisor already running in the current session.
+.TP
+.B start
+Start the supervisor for the current TDE session.  Both
+.B DISPLAY
+and
+.B SESSION_MANAGER
+must be present in the environment.  If a supervisor is already reachable,
+its status is printed and no second instance is started.  Otherwise the helper
+starts
+.B tde-servicesd
+in the background and waits for it to become ready.
+.PP
+Startup diagnostics are appended to
+.I session.log
+in the current display's tde-services state/log directory.  If the supervisor
+does not become ready, inspect that file.
+.SH ENVIRONMENT
+.TP
+.B TDEHOME
+When set, selects the TDE local configuration prefix used to locate
+.IR Autostart/ .
+.TP
+.B DISPLAY
+Required by
+.B start
+and used to identify the X11 display.
+.TP
+.B SESSION_MANAGER
+Required by
+.B start
+for XSMP session registration.
+.TP
+.B HOME
+Used for the fallback Autostart path.
+.TP
+.B PATH
+Used to find
+.BR tde-config .
+.SH EXIT STATUS
+The helper returns 0 on success, 1 on an operational error (including running
+as root, missing session variables or an unmanaged Autostart entry), and 2 for
+invalid command-line usage.
+.SH EXAMPLES
+Install the default Autostart entry and start the current session:
+.PP
+.nf
+tde-services-session install
+tde-services-session start
+.fi
+.PP
+Use a custom Autostart directory:
+.PP
+.nf
+tde-services-session install "$HOME/.trinity/Autostart"
+.fi
+.SH SEE ALSO
+.BR tdesvc (1),
+.BR tde-servicesd (8),
+.BR tde-services.service (5)

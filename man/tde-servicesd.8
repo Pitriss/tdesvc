@@ -1,0 +1,149 @@
+.TH TDE-SERVICESD 8 "December 8, 2026" "tde-services 0.2.0" "User Session Services"
+.SH NAME
+tde-servicesd \- supervise user services for a TDE desktop session
+.SH SYNOPSIS
+.B tde-servicesd
+.RI [ --standalone | --version ]
+.SH DESCRIPTION
+.B tde-servicesd
+is the per-user process supervisor used by
+.BR tdesvc (1)
+and the optional native TDE service manager.  It starts and monitors
+foreground processes, maintains their process groups, applies restart
+policies, captures output and participates in the X11 Session Management
+Protocol (XSMP) lifecycle.
+.PP
+This is a user-session process, not a system init service.  Run it as the
+logged-in desktop user.  Do not run it as root and do not install it as a
+system-wide boot service.
+.PP
+With no arguments, the daemon connects to the current X server and the session
+manager named by
+.BR DISPLAY
+and
+.BR SESSION_MANAGER .
+Both variables must be inherited from a running TDE session.  Failure to
+connect is fatal; normal mode does not silently fall back to standalone mode.
+The daemon remains in the foreground.  The
+.B tde-services-session start
+helper launches it in the background for normal desktop use.
+.SH OPTIONS
+.TP
+.B --standalone
+Run without registering with XSMP or connecting to the X server for session
+lifecycle tracking.  This mode is intended for isolated development and tests.
+It is not bound to logout and should not be used as the normal TDE session
+supervisor.
+.TP
+.B --version
+Print the daemon version and exit.
+.SH SERVICE SUPERVISION
+At startup the daemon loads every valid
+.I *.service
+file from the user's configuration directory and starts definitions whose
+effective autostart setting is enabled.  A service is launched as a foreground
+child in its own process group.  The daemon inherits its complete exported
+environment; per-service
+.B Environment
+entries override selected values for that service.  The configured working
+directory is selected before execution.  Standard input is connected to
+.IR /dev/null .
+When logging is enabled, standard output and standard error are merged into the
+service log; otherwise both are discarded.
+.PP
+The daemon is a Linux child subreaper.  It supervises the direct child and
+ordinary descendants that remain in the process group.  A program that
+forks into the background or deliberately escapes the process group is not a
+supported service command.  Without cgroups, descendants that call
+.B setsid()
+or otherwise leave the process group cannot be guaranteed to stop.
+.PP
+See
+.BR tde-services.service (5)
+for service-definition syntax, restart policies, timeouts and log rotation.
+.SH SESSION LIFECYCLE
+In normal mode the daemon registers with the XSMP session manager and uses
+.BR SmRestartNever ,
+so that the session manager does not restore a second instance in addition to
+the TDE Autostart entry.
+.PP
+A non-shutdown
+.B SaveYourself
+request is acknowledged without stopping services.  During shutdown
+negotiation, service starts and configuration changes are temporarily blocked.
+A completed save or cancelled shutdown resumes normal operation.  A confirmed
+.B Die
+notification, loss of the ICE or X11 connection, an explicit
+.B "tdesvc shutdown"
+request, or SIGTERM, SIGINT or SIGHUP initiates shutdown.
+.PP
+Shutdown sends SIGTERM to each managed process group.  Each service's
+.B StopTimeout
+controls when SIGKILL is sent to a group that has not exited.  The supervisor
+also has a 32-second overall shutdown deadline; if that deadline is reached,
+remaining groups receive SIGKILL and the daemon exits with failure status.
+.SH ENVIRONMENT
+The daemon uses the environment inherited from the process that starts it.
+This includes exported TDE, X11, DCOP, D-Bus, agent and user variables when
+present.  It cannot recover unexported shell variables, shell functions or
+aliases.  Use
+.B "tdesvc import-environment"
+to import selected variables from a calling terminal for subsequent service
+launches.
+.PP
+.B DISPLAY
+and
+.B SESSION_MANAGER
+are mandatory in normal mode.  The following XDG variables determine storage
+locations when they contain absolute paths:
+.BR XDG_CONFIG_HOME ,
+.BR XDG_STATE_HOME
+and
+.BR XDG_RUNTIME_DIR .
+.SH FILES
+.TP
+.I $XDG_CONFIG_HOME/tde-services/services/*.service
+Service definitions, or
+.IR $HOME/.config/tde-services/services/*.service
+when XDG_CONFIG_HOME is unset or not absolute.
+.TP
+.I $XDG_CONFIG_HOME/tde-services/overrides/
+Per-service enable/disable overrides.  These take precedence over the
+.B Session.Autostart
+setting.
+.TP
+.I $XDG_STATE_HOME/tde-services/<display-key>/
+Service logs and session startup diagnostics, or the corresponding
+.I $HOME/.local/state/
+path when XDG_STATE_HOME is unset or not absolute.
+.TP
+.I $XDG_RUNTIME_DIR/tde-services/<display-key>/control.sock
+Private control socket when XDG_RUNTIME_DIR is usable.  Otherwise the socket
+is placed below a private per-user directory in
+.IR /tmp .
+The same directory contains the supervisor lock file.
+.PP
+Configuration and overrides are shared between displays of one Unix user;
+logs, sockets and supervisor instances are display-scoped.  Concurrent sessions
+on the same X display are not independently supported.
+.SH SECURITY
+The daemon must run under the desktop user's UID.  Its private runtime and
+configuration directories are created with mode 0700; the control socket is
+mode 0600.  The daemon checks peer credentials and accepts control requests
+only from the same UID.  Service log files are private to the user.
+.PP
+Service commands are executable code with the same privileges as the desktop
+user.  Only install definitions that you trust.  The daemon does not provide
+sandboxing, resource limits, automatic supervisor recovery after a crash, a
+dependency graph, an ExecStop command, a DCOP control interface or cgroup-based
+process containment.
+.SH EXIT STATUS
+The daemon exits 0 after a clean shutdown.  It exits 1 if initialization fails,
+a runtime error forces shutdown, or the overall shutdown deadline is reached.
+The
+.B --version
+option exits 0.  Invalid command-line usage exits 2.
+.SH SEE ALSO
+.BR tdesvc (1),
+.BR tde-services-session (1),
+.BR tde-services.service (5)

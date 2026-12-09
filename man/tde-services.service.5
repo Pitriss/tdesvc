@@ -1,0 +1,225 @@
+.TH TDE-SERVICES.SERVICE 5 "December 8, 2026" "tde-services 0.2.0" "File Formats"
+.SH NAME
+tde-services.service \- service definition format for tde-services
+.SH DESCRIPTION
+A service definition describes one foreground process supervised by
+.BR tde-servicesd (8).
+Definitions are plain-text files with the
+.I .service
+suffix in
+.IR $XDG_CONFIG_HOME/tde-services/services/ ,
+or in
+.I $HOME/.config/tde-services/services/
+when XDG_CONFIG_HOME is unset or not an absolute path.
+.PP
+The filename without the suffix is the service identifier.  It must be at
+most 80 characters, begin with an ASCII letter or digit, and contain only
+ASCII letters, digits, dot, underscore or hyphen.
+.PP
+The format is INI-like.  Blank lines and lines whose first non-whitespace
+character is
+.B #
+or
+.B ;
+are ignored.  Inline comments are not supported.  Section names and keys are
+case-sensitive.  Unknown sections, unknown keys, duplicate keys (except
+repeatable
+.BR Environment ),
+malformed values and missing
+.B ExecStart
+are rejected during load or reload.
+.SH SECTIONS AND KEYS
+.SS [Service]
+.TP
+.B Name
+Optional display name.  Defaults to the service identifier derived from the
+filename.  It does not change the service identifier.
+.TP
+.B Description
+Optional descriptive text.  Defaults to an empty string.
+.TP
+.B ExecStart
+Required command and argument list.  The first word is the executable; the
+remaining words are its arguments.  Single quotes and double quotes group words.  Outside single quotes, a
+backslash escapes the next character when splitting the value into arguments.
+There is no shell, variable expansion, command substitution, globbing,
+pipeline or redirection unless a shell is explicitly invoked.
+.PP
+For example:
+.PP
+.nf
+ExecStart=/usr/bin/player --background --profile "Quiet room"
+.fi
+.PP
+To intentionally use shell syntax, invoke a shell explicitly:
+.PP
+.nf
+ExecStart=/bin/sh -c 'exec /usr/bin/player --output "$HOME/player.log"'
+.fi
+.TP
+.B WorkingDirectory
+Working directory used before execution.  Defaults to the session home
+.BR HOME .
+The directory must exist and be accessible to the user when the service starts.
+.TP
+.B Environment
+Add or override one environment variable for this service.  This key may be
+repeated.  Each value has the form
+.IR KEY = VALUE ;
+KEY must be a valid environment-variable identifier.  The text after the first
+.B =
+is used as the value after surrounding whitespace is trimmed.  Values are
+not shell-parsed or expanded, except for the percent substitutions described
+below.  If the same key is repeated, the last value wins.
+.TP
+.B Restart
+Automatic restart policy.  Accepted values are:
+.RS
+.TP
+.B no
+Never restart automatically.  This is the default.
+.TP
+.B on-failure
+Restart when the service leader exits with a non-zero status or is terminated
+by a signal.
+.TP
+.B always
+Restart after any unexpected exit of the service leader, including exit status
+zero.
+.RE
+.PP
+A manual stop suppresses automatic restart.  A manual start or restart clears
+the automatic-restart rate-limit history.  If the service leader exits while
+other processes remain in its process group, the supervisor first terminates
+the remaining group before applying the restart policy.
+.TP
+.B RestartDelay
+Seconds to wait before an automatic restart.  Range: 1 to 3600.  Default: 2.
+.TP
+.B RestartLimit
+Maximum number of automatic restart attempts within
+.BR RestartInterval .
+Range: 1 to 100.  Default: 5.  When the limit is reached, the service enters
+the
+.B failed
+state and automatic restarts stop.
+.TP
+.B RestartInterval
+Rate-limit window in seconds.  Range: 1 to 86400.  Default: 60.
+.TP
+.B StopTimeout
+Seconds to wait after sending SIGTERM to the process group before sending
+SIGKILL.  Range: 1 to 30.  Default: 5.
+.SS [Session]
+.TP
+.B Autostart
+Whether the service is started automatically when the supervisor starts.
+Accepted boolean values are
+.BR true ,
+.BR yes ,
+.BR 1 ,
+.BR false ,
+.BR no
+and
+.BR 0 .
+Default: false.  A per-service enable/disable override takes precedence over
+this value.  Changing this setting and reloading definitions does not start a
+new service in the current session; it is considered at the next supervisor
+startup.
+.SS [Logging]
+.TP
+.B Enabled
+Whether service standard output and standard error are captured.  Accepted
+boolean values are the same as for
+.BR Autostart .
+Default: true.  When disabled, both output streams are discarded.
+.TP
+.B MaxSize
+Maximum size of the current log file before rotation.  A value may be given
+as bytes or with an uppercase
+.BR K ,
+.BR M
+or
+.B G
+suffix, using binary units (1024-based).  Valid range: 1 KiB to 1 GiB.
+Default: 5M.
+.TP
+.B KeepFiles
+Number of rotated log files to retain.  Range: 0 to 20.  Default: 3.  A value
+of zero removes the current log when its size limit is reached instead of
+keeping rotated copies.
+.SH PERCENT SUBSTITUTIONS
+The following substitutions are applied to each argument in
+.BR ExecStart ,
+the
+.B WorkingDirectory
+value and each
+.B Environment
+value when the service is launched:
+.TP
+.B %h
+The home directory from the supervisor's inherited environment.
+.TP
+.B %%
+A literal percent sign.
+.PP
+Other percent sequences are left unchanged.  No other environment-variable
+expansion is performed by the supervisor.
+.SH PROCESS AND LOGGING BEHAVIOUR
+The command must remain in the foreground.  The supervisor starts it in a
+separate process group, connects standard input to
+.IR /dev/null ,
+and merges standard output and standard error into the service log when
+logging is enabled.  Log files are private to the user.  The log path is
+.IR $XDG_STATE_HOME/tde-services/<display-key>/<SERVICE>.log ,
+or
+.IR $HOME/.local/state/tde-services/<display-key>/<SERVICE>.log
+when XDG_STATE_HOME is unset or not absolute.
+.PP
+The supervisor rotates logs when the configured maximum size is reached.
+Rotated files use numeric suffixes such as
+.IR .1 ,
+.IR .2
+and so on.  The number retained is controlled by
+.BR KeepFiles .
+.PP
+The supervisor can manage ordinary child processes that remain in the service
+process group.  A process that daemonizes or deliberately escapes the group
+cannot be guaranteed to stop.  The supervisor does not use cgroups and does
+not implement dependency ordering or an
+.B ExecStop
+command.
+.SH EXAMPLE
+.nf
+[Service]
+Name=Example worker
+Description=Background worker for the current desktop session
+ExecStart=/usr/bin/example-worker --foreground --profile "Quiet room"
+WorkingDirectory=%h
+Environment=EXAMPLE_MODE=desktop session
+Restart=on-failure
+RestartDelay=3
+RestartLimit=5
+RestartInterval=60
+StopTimeout=5
+
+[Session]
+Autostart=false
+
+[Logging]
+Enabled=true
+MaxSize=5M
+KeepFiles=3
+.fi
+.SH APPLYING CHANGES
+After creating or editing a definition, run
+.B tdesvc reload
+for the running supervisor to validate and load it.  Reload does not restart a
+running process; new settings apply the next time that service starts.  A
+service definition cannot be removed by reload while its service is running,
+stopping or in restart backoff.  Use
+.B tdesvc stop
+first.  Enable/disable overrides are stored separately from the definition.
+.SH SEE ALSO
+.BR tdesvc (1),
+.BR tde-servicesd (8)

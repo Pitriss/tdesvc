@@ -1,4 +1,7 @@
 #include "gui_files.hpp"
+#ifndef TDESVC_VERSION
+#define TDESVC_VERSION "unknown"
+#endif
 #include <tdeapplication.h>
 #include <tqmetaobject.h>
 #include <private/tqucom_p.h>
@@ -272,7 +275,7 @@ private:
 };
 
 int main(int argc,char **argv) {
-    TDECmdLineArgs::init(argc,argv,"tde-services-gui","TDE Service Manager","Manage session-bound user services","0.1.0");
+    TDECmdLineArgs::init(argc,argv,"tde-services-gui","TDE Service Manager","Manage session-bound user services",TDESVC_VERSION);
     TDEApplication app;
     try {
         ServiceWindow *window=new ServiceWindow;

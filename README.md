@@ -1,4 +1,4 @@
-# tde-services 0.1.0
+# tde-services 0.2.0
 
 User-level, session-bound service supervisor for Devuan Excalibur / Trinity
 Desktop Environment (TDE). The supervisor and CLI are native C++17 programs
@@ -14,7 +14,7 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j2
 ctest --test-dir build --output-on-failure
 (cd build && cpack -G DEB)
-sudo apt install ./build/tde-services_0.1.0_amd64.deb
+sudo apt install ./build/tde-services_0.2.0_amd64.deb
 ```
 
 On architectures other than amd64 the package suffix changes. Alternatively,
@@ -202,6 +202,21 @@ KeepFiles=3
   `KeepFiles` is the number of rotated logs (0–20). stdout/stderr are merged.
   Unknown settings and malformed files are rejected, not silently ignored.
 
+## Manual pages
+
+The DEB package and CMake installation include manual pages for the CLI, TDE
+session helper, supervisor, and service-definition format:
+
+```sh
+man tdesvc
+man tde-services-session
+man 8 tde-servicesd
+man 5 tde-services.service
+```
+
+When built with `-DBUILD_GUI=ON`, the package also installs the
+`tde-services-gui(1)` manual page.
+
 ## Session semantics and limits
 
 - The daemon inherits the entire exported environment of the process that
@@ -229,7 +244,7 @@ KeepFiles=3
 - Services that independently register with XSMP may themselves be restored
   by TDE. Disable their own restore/autostart mechanisms to avoid duplicates.
 - No automatic user daemon restart on supervisor crash, dependency graph,
-  ExecStop or DCOP control interface in 0.1.0. These are future
+  ExecStop or DCOP control interface in 0.2.0. These are future
   additions, not silently supported settings. Runtime is Linux-specific.
 
 The automated standalone test checks process supervision and environment.

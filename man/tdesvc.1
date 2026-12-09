@@ -1,0 +1,240 @@
+.TH TDESVC 1 "December 8, 2026" "tde-services 0.2.0" "User Commands"
+.SH NAME
+tdesvc \- control services belonging to the current desktop session
+.SH SYNOPSIS
+.B tdesvc
+.I command
+.RI [ arguments ]
+.br
+.B tdesvc --help
+.br
+.B tdesvc --version
+.SH DESCRIPTION
+.B tdesvc
+is the command-line client for the per-user
+.BR tde-servicesd (8)
+supervisor.  It controls services associated with the current X11 display
+and TDE session.  It communicates with the supervisor through a private
+Unix-domain socket and must normally be run as the desktop user, not as root.
+.PP
+The supervisor must be running for commands that query or change service
+state.  The commands
+.B new
+and
+.B paths
+work without a running supervisor; so do the local log-reading operations
+.BR logs .
+The
+.B remove
+command requires a running supervisor.
+.SH COMMANDS
+.TP
+.B list
+List known services with their state, autostart setting and process ID.
+Possible states are
+.BR stopped ,
+.BR running ,
+.BR stopping ,
+.BR backoff ,
+.BR exited
+and
+.BR failed .
+.TP
+.B daemon-status
+Print the supervisor PID, session mode, display, readiness state and the
+configuration, log and socket paths.  The session mode is normally
+.BR xsmp ;
+.B standalone
+is used only when the supervisor was explicitly started with
+.BR --standalone .
+.TP
+.B status
+.I SERVICE
+Print the selected service's configured name and description, state,
+autostart setting, PID, process-group ID and last exit or supervisor event.
+.TP
+.B start
+.I SERVICE
+Request that a stopped service be started.  The request is asynchronous;
+check
+.B status
+or
+.B list
+for the resulting state.  A service that is already running or stopping
+cannot be started again.  A manual start clears the automatic-restart
+rate-limit history.
+.TP
+.B stop
+.I SERVICE
+Request that a service be stopped.  The supervisor sends SIGTERM to its
+process group and, after
+.B StopTimeout
+seconds, sends SIGKILL if the group remains.  A manual stop suppresses
+automatic restart.
+.TP
+.B restart
+.I SERVICE
+Request a restart.  If a process group is active, it is stopped first; the
+new launch occurs asynchronously.  The request clears the automatic-restart
+rate-limit history.
+.TP
+.B enable
+.I SERVICE
+Enable the service for future supervisor starts.  This does not start the
+service in the currently running supervisor.
+.TP
+.B disable
+.I SERVICE
+Disable the service for future supervisor starts.  This does not stop a
+service already running in the current supervisor.
+.TP
+.B reload
+Validate all service definitions and replace the supervisor's in-memory
+definitions.  No running process is restarted, and newly added autostart
+services are not started in the current session.  Updated settings take effect
+when the affected service next starts.  Removing a definition is rejected
+while that service is running, stopping or waiting for a restart.
+.TP
+.B new
+.I SERVICE
+Create a service-definition skeleton without requiring a running supervisor.
+The command prints the created file path and never overwrites an existing file.
+The skeleton uses
+.B ExecStart=/bin/true
+and has autostart and automatic restart disabled.  Replace the no-op command,
+then run
+.B tdesvc reload
+before starting the service.
+.TP
+.B remove
+.I SERVICE
+Remove a service definition and its enable/disable override.  A reachable supervisor is required.  The service must not be running, stopping
+or awaiting a restart in that supervisor.
+The definition is restored if the supervisor rejects the reload.  Existing
+logs are retained.  Because configuration is shared by displays, stop the
+service in every active session before removing it.
+.TP
+.B logs
+.RB [ -f ]
+.I SERVICE
+Without
+.BR -f ,
+print the last 80 lines of the current service log.  With
+.BR -f ,
+follow the log filename across rotation, using the equivalent of
+.BR tail (1)
+.BR -F .
+Log reading does not require a running supervisor.
+.TP
+.B environment
+Print the exported environment inherited by the supervisor.  Values are
+quoted for display but may contain credentials, tokens or other secrets.
+Do not publish this output without reviewing it.
+.TP
+.B import-environment
+.I NAME
+.RI [ NAME ... ]
+Import the named variables from the environment of the calling process into
+the supervisor's baseline environment.  The change affects future service
+launches only; it cannot change the environment of already-running processes.
+A variable that is unset in the calling process is removed from the baseline.
+The session identity and path variables
+.BR DISPLAY ,
+.BR SESSION_MANAGER ,
+.BR XDG_RUNTIME_DIR ,
+.BR HOME ,
+.BR XDG_CONFIG_HOME
+and
+.B XDG_STATE_HOME
+cannot be imported or removed.  Variable names must use shell-style
+identifier syntax.
+.TP
+.B paths
+Print the configuration directory, current-display log directory and control
+socket path.  This command does not require a running supervisor.
+.TP
+.B shutdown
+Ask the supervisor to stop all managed services and exit.  This affects only
+the supervisor associated with the current display; it does not remove the
+TDE Autostart entry, so the supervisor may start again at the next login.
+.SH SERVICE IDENTIFIERS
+A service identifier is at most 80 characters.  It must begin with an ASCII
+letter or digit; subsequent characters may be ASCII letters, digits, dot,
+underscore or hyphen.  The corresponding definition is named
+.IR SERVICE .service .
+.SH CONFIGURATION AND PATHS
+Definitions are read from
+.I $XDG_CONFIG_HOME/tde-services/services/
+when
+.B XDG_CONFIG_HOME
+is absolute, or from
+.I $HOME/.config/tde-services/services/
+otherwise.  Enable/disable overrides are stored separately in the sibling
+.I overrides/
+directory.  An override takes precedence over
+.B Session.Autostart
+in the definition.
+.PP
+Logs are stored below
+.I $XDG_STATE_HOME/tde-services/
+when
+.B XDG_STATE_HOME
+is absolute, or
+.I $HOME/.local/state/tde-services/
+otherwise.  Each normalized X11 display has its own log subdirectory.
+.PP
+The control socket is normally below
+.IR $XDG_RUNTIME_DIR/tde-services/ .
+If the runtime directory is unavailable or is not a private directory owned by
+the user, the supervisor uses a per-user directory below
+.IR /tmp .
+Use
+.B paths
+or
+.B daemon-status
+for the actual paths.  Private directories use mode 0700 and the control
+socket uses mode 0600.
+.PP
+Configuration and enable/disable overrides are shared by all displays of the
+same Unix user, while supervisors and logs are display-scoped.  Two concurrent
+sessions on the same X display are not independently supported.  Use the same
+.B DISPLAY
+and XDG path values when invoking the client and starting the supervisor.
+.SH EXIT STATUS
+The command returns 0 on success and 1 on an operational, validation or
+subcommand-usage error.  Invoking the program without a command returns 2.
+The global --help and --version options return 0.  The
+.B logs
+command replaces itself with
+.BR tail (1),
+so its exit status is that of
+.BR tail .
+.SH EXAMPLES
+Create and edit a service, validate it, and start it:
+.PP
+.nf
+tdesvc new mpris-osd
+$EDITOR "$HOME/.config/tde-services/services/mpris-osd.service"
+tdesvc reload
+tdesvc start mpris-osd
+tdesvc status mpris-osd
+.fi
+.PP
+Follow its log:
+.PP
+.nf
+tdesvc logs -f mpris-osd
+.fi
+.PP
+Import a changed PATH for future launches:
+.PP
+.nf
+tdesvc import-environment PATH
+tdesvc restart mpris-osd
+.fi
+.SH SEE ALSO
+.BR tde-services.service (5),
+.BR tde-services-session (1),
+.BR tde-services-gui (1),
+.BR tde-servicesd (8),
+.BR tail (1)

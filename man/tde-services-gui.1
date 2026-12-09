@@ -1,0 +1,60 @@
+.TH TDE-SERVICES-GUI 1 "December 8, 2026" "tde-services 0.2.0" "User Commands"
+.SH NAME
+tde-services-gui \- graphical manager for TDE session services
+.SH SYNOPSIS
+.B tde-services-gui
+.SH DESCRIPTION
+.B tde-services-gui
+is an optional native TQt3/TDE graphical client for the
+.B tde-servicesd
+user-session supervisor.  It does not contain a separate supervisor and does
+not start or stop the daemon when the window opens or closes.  The supervisor
+must already be running in the same session.
+.PP
+The GUI invokes
+.B tdesvc
+as a regular client.  The matching
+.B tdesvc
+executable must be available in
+.BR PATH .
+Run the GUI as the logged-in desktop user, not as root, and preserve the same
+.B DISPLAY
+and XDG path environment used by the supervisor.
+.SH FEATURES
+The main window lists services, their current state, autostart setting and
+PID.  It provides Start, Stop and Restart actions, a control for enabling or
+disabling autostart, and commands to reload definitions or refresh the view.
+.PP
+The list refreshes every 1.5 seconds.  The log pane displays a snapshot of the
+last 64 KiB of the selected service's current log file.  Follow log scrolls to
+new output; it can be disabled.
+.PP
+.B New
+creates the same disabled no-op service skeleton as
+.BR "tdesvc new" .
+.B Edit
+opens the service definition as plain text.  Saving validates the definition
+with the supervisor's configuration parser, atomically replaces the file and
+requests a reload.  It does not restart an already-running service; changed
+settings apply at the next start.  The editor refuses invalid UTF-8, oversized
+files and detected external modifications.
+.PP
+.B Remove
+requires confirmation and is available only for an inactive service.  It
+removes the definition and its autostart override while retaining logs.
+Closing the GUI has no effect on services or the supervisor.
+.SH BUILD
+The GUI is optional and is built with
+.B -DBUILD_GUI=ON
+when configuring CMake.  It requires the TQt3 and TDE development headers,
+libraries and meta-object compiler.  The default
+.B BUILD_GUI=OFF
+build has no TQt3/TDE GUI dependency.
+.SH EXIT STATUS
+The application returns the TQt event-loop status.  If construction of the
+main window fails, it prints an error and returns 1.
+.SH SEE ALSO
+.BR tdesvc (1),
+.BR tde-services-session (1),
+.BR tde-services.service (5),
+.BR tde-servicesd (8)
