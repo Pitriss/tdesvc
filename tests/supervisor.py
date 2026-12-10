@@ -108,7 +108,7 @@ with tempfile.TemporaryDirectory(prefix='tds-') as tmp:
         daemon=None
         try:
             start_daemon()
-            assert status('probe')['state']=='running'
+            state('probe','running')
             assert status('probe')['type']=='simple' and status('probe')['tray']=='none'
             assert status('skeleton')['state']=='stopped' and status('skeleton')['autostart']=='disabled'
             call('start','skeleton');state('skeleton','exited')

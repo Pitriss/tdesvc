@@ -490,7 +490,7 @@ void ServiceManagerWidget::updateControls() {
     bool ready = idle && connected_;
     TQListViewItem *item = list_ ? list_->selectedItem() : 0;
     bool selectedReady = ready && item;
-    bool active = item && (item->text(1) == "running" || item->text(1) == "stopping" || item->text(1) == "backoff");
+    bool active = item && (item->text(1) == "running" || item->text(1) == "stopping" || item->text(1) == "backoff" || item->text(1) == "waiting" || item->text(1) == "starting");
     create_->setEnabled(ready);
     reload_->setEnabled(ready);
     refresh_->setEnabled(idle);
@@ -500,7 +500,7 @@ void ServiceManagerWidget::updateControls() {
     export_->setEnabled(selectedReady);
     remove_->setEnabled(selectedReady && !active);
     start_->setEnabled(selectedReady && !active);
-    stop_->setEnabled(selectedReady && active);
+    stop_->setEnabled(selectedReady && (active || item->text(1) == "completed"));
     restart_->setEnabled(selectedReady);
     auto_->setEnabled(selectedReady);
     auto_->setText(item && item->text(2) == "enabled" ? "Disable autostart" : "Enable autostart");

@@ -41,6 +41,17 @@ int main() {
         check(editor_suggestions("Service","# Rest",6).lines.empty(),"comments not completed");
         check(has(editor_suggestions("Service","ExecS=/bin/true",5).lines,"ExecStart=/bin/true"),"complete key preserves value");
         check(editor_suggestions("Service","ExecStart=/bin/",15).lines.empty(),"no invented program args");
+        check(has(editor_suggestions("Service","Type=one",8).lines,"Type=oneshot"),"oneshot completion");
+        check(has(editor_suggestions("Session","Auto",4).lines,"AutostartDelay="),"delay directive completion");
+        const Strings services{"first","second","third"};
+        auto deps=editor_suggestions("Service","Requires=first, se third",18,services);
+        check(has(deps.lines,"Requires=first, second third"),"dependency token completion preserves suffix");
+        auto choices=editor_suggestions("Service","After=first ",12,services);
+        check(!has(choices.lines,"After=first first")&&has(choices.lines,"After=first second"),"dependency duplicate suppression");
+        before=editor_form_values(EditorDocument(minimal));after=before;
+        after["Service.Type"]="oneshot";after["Service.Requires"]="first, second";after["Service.After"]="third";after["Session.AutostartDelay"]="10";
+        edited=editor_apply_form(minimal,before,after);validate_editor_text(edited,path);
+        check(edited.find("Requires=first, second")!=std::string::npos&&edited.find("AutostartDelay=10")!=std::string::npos,"new form values");
         // Every offered field, choice and default is accepted by the daemon parser.
         for(const auto &f:editor_fields()) {
             Strings candidates=f.choices;
@@ -49,7 +60,7 @@ int main() {
             if(candidates.empty())candidates={f.kind==EditorKind::Environment?"TEST=x":std::string(f.key)=="ExecStart"?"/bin/true":f.initial};
             for(const auto &v:candidates) {
                 EditorDocument candidate(minimal+"\nType=desktop\n[Tray]\nMode=proxy\n");
-                if(f.id()=="Service.Type"&&v=="simple")candidate.set(*editor_field("Tray","Mode"),{"none"});
+                if(f.id()=="Service.Type"&&v!="desktop")candidate.set(*editor_field("Tray","Mode"),{"none"});
                 candidate.set(f,{v});validate_editor_text(candidate.text(),path);
             }
         }

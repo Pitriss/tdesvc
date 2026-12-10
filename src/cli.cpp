@@ -23,11 +23,13 @@ static void new_service(const Paths &p,const std::string &name) {
     const std::string body=
         "[Service]\nName="+name+"\n"
         "Description=\n"
-        "# Type=simple (default) or desktop for a GUI application.\n"
+        "# Type=simple (default), desktop (GUI), or oneshot (complete on exit 0).\n"
         "# Replace this no-op with the foreground command to supervise.\n"
         "ExecStart=/bin/true\n"
         "WorkingDirectory=%h\n"
         "# Environment=KEY=value\n"
+        "# Requires=another-service\n"
+        "# After=another-service\n"
         "Restart=no\n"
         "RestartDelay=2\n"
         "RestartLimit=5\n"
@@ -44,7 +46,7 @@ static void new_service(const Paths &p,const std::string &name) {
         "# WindowMatch=^My Application$\n"
         "# StartHidden=true\n"
         "# OnTop=false\n\n"
-        "[Session]\nAutostart=false\n\n"
+        "[Session]\nAutostart=false\nAutostartDelay=0\n\n"
         "[Logging]\nEnabled=true\nMaxSize=5M\nKeepFiles=3\n";
     auto pattern=(dir/".new-XXXXXX").string();
     std::vector<char> tmp(pattern.begin(),pattern.end());
@@ -75,7 +77,7 @@ static void new_service(const Paths &p,const std::string &name) {
     std::cout<<dst.string()<<'\n';
 }
 // Removal is performed only against a live supervisor. Hide the definition,
-// ask the daemon to reload (which rejects active/backoff services), and
+// ask the daemon to reload (which rejects active/queued services), and
 // restore it without overwriting a concurrent replacement if reload fails.
 static void remove_service(const Paths &p,const std::string &name) {
     if(!valid_name(name)) throw std::runtime_error("invalid service name");

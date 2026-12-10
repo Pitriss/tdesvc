@@ -41,7 +41,11 @@ Print the daemon version and exit.
 At startup the daemon loads every valid
 .I *.service
 file from the user's configuration directory and starts definitions whose
-effective autostart setting is enabled.  A service is launched as a foreground
+effective autostart setting is enabled, plus their required prerequisites.
+The supervisor validates dependency references and cycles before scheduling
+starts, respects configured autostart delays and waits for prerequisites.
+Daemon readiness indicates IPC readiness, not completion of all starts.
+A service is launched as a foreground
 child in its own process group.  The daemon inherits its complete exported
 environment; per-service
 .B Environment

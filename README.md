@@ -68,8 +68,9 @@ tde-services-session restart
 
 This requests shutdown, waits for service cleanup (up to 40 seconds for the
 old daemon's lock), and starts the new supervisor. If none is running, it
-simply starts one. Only services enabled for autostart are automatically
-started again; manually started services must be started manually. The helper
+simply starts one. Services enabled for autostart and their required
+prerequisites are automatically started again; other manually started services
+must be started manually. The helper
 refuses to start or restart while the session is saving and does not kill a
 stuck supervisor or delete its lock/socket. `flock` from util-linux is used
 for lock checks. `tdesvc shutdown` itself remains asynchronous.
@@ -148,15 +149,17 @@ The GUI runs as a regular client of the existing supervisor. It uses `tdesvc`
 from PATH, so install the matching CLI before testing New/Remove. Its service
 list and recent log snapshot (last 64 KiB of the current file) refresh every
 1.5 seconds; Follow log can be disabled. The editor offers a structured Form
-(General, Environment, Restart, Tray, Session and Logging) and a Source text
+(General, Environment, Restart, Tray, Session, Logging and Dependencies) and a Source text
 mode. The text editor offers context-sensitive section names, keys, choices,
-defaults and help; Ctrl+Space focuses the suggestions, and Enter or double
+defaults, existing service identifiers for `Requires` and `After`, and help; Ctrl+Space focuses the suggestions, and Enter or double
 click inserts the selected suggestion. It does not guess the arguments of the
 program in ExecStart. Source text highlights section headers, comments and
 known/unknown directives using the TDE palette; the highlighting is not saved
 into the service file. The General page provides a Browse button next to
 ExecStart which replaces only the executable and preserves existing arguments.
 The Tray page offers the native TDE icon chooser and a live icon preview.
+The Dependencies page has editable lists and an Add service button for each
+list. The Session page includes a bounded autostart delay.
 Switching from text to Form requires valid INI; no edits
 are discarded if validation fails. Form edits preserve untouched directives,
 comments and ordering. The Tray page disables proxy-only controls outside proxy
@@ -166,7 +169,8 @@ Click the desired application window to fill WindowClass, WindowInstance and
 an escaped, anchored title regex. Escape, right click or a 30-second timeout
 cancels without changes. Clear or edit WindowMatch for dynamically changing
 titles. The picker never stores a transient XID or PID in the definition.
-Editing uses the same INI parser as the daemon and validates before atomically
+Editing uses the same INI parser and dependency-graph validation as the daemon
+before atomically
 replacing the definition. Save requests a reload, not a restart. If reload fails, the edited file remains
 on disk and the old running definition is retained by the daemon until a
 successful reload. The editor refuses oversized/non-UTF-8 files or detected
@@ -228,6 +232,9 @@ tdesvc shutdown
 Start/stop/restart/shutdown acknowledge a request; check `status`/`list` for
 its eventual result. `reload` validates all definitions before replacing them;
 it does not change existing processes or autostart newly added definitions.
+Changes to the dependency lists of a pending start or restart require stopping
+that service first. A definition referenced by another service cannot be
+removed until its references are removed.
 `remove` requires a reachable supervisor and an inactive service; it removes
 the definition and its autostart override while keeping logs. A rejected reload
 restores the definition. A crash during removal may leave a hidden
@@ -242,6 +249,78 @@ publicly. Import explicitly selected variables from the calling terminal;
 unset variables are removed, and session identity/path variables are protected.
 The update applies to subsequent launches only. Running processes cannot have
 their environment changed externally.
+
+## One-shot commands, dependencies and delayed autostart
+
+Use `Type=oneshot` for finite initialization tasks, for example setting NumLock:
+
+```ini
+[Service]
+Name=Enable NumLock
+Type=oneshot
+ExecStart=/usr/bin/numlockx on
+Restart=no
+
+[Session]
+Autostart=true
+AutostartDelay=0
+```
+
+A successful one-shot command becomes `completed` after exit status 0 and
+process-group cleanup, with no running PID. Nonzero exit or termination by a
+signal is a failure; `Restart=on-failure` uses the ordinary restart limit and
+delay. `Restart=always` is invalid for one-shot services. A manually stopped
+one-shot becomes `stopped`, not `completed`. `start` or `restart` explicitly
+runs a completed one-shot again; `stop` clears its completion marker but does
+not undo the command's effects. Completion is in-memory and is reset when the
+supervisor restarts. A normal `simple` service exiting successfully remains
+`exited`, not `completed`.
+
+To request prerequisites for another service, use their service identifiers
+(the filenames without `.service`), not their display names:
+
+```ini
+[Service]
+Name=My desktop application
+Type=desktop
+ExecStart=/usr/bin/my-app
+Requires=numlock, session-setup
+After=optional-helper
+
+[Session]
+Autostart=true
+AutostartDelay=10
+```
+
+- `Requires` requests the listed services, even when their independent
+  autostart is disabled, and waits for each prerequisite to start. For a
+  foreground `simple` or `desktop` service, that means successful `exec` and
+  a still-running leader, not application-specific readiness or a visible GUI
+  window. For `oneshot`, the prerequisite must finish successfully. If a
+  required service fails permanently or is stopped while the dependent is
+  waiting, the dependent fails without being launched. Completed prerequisites
+  and already-running foreground services are reused.
+- `After` only orders starts that are already pending, including delayed
+  autostarts and restarts. It does not request another service by itself and
+  does not require successful completion of the other service. If the other
+  service was not requested, or reaches a terminal state, ordering is satisfied.
+- The lists accept whitespace or commas between identifiers. All references
+  must exist; self-references and cycles across both lists are rejected on
+  startup or reload, including in disabled definitions. The previous live
+  definitions remain intact if a reload is rejected.
+- `AutostartDelay` is an earliest start time in seconds (0-3600, default 0)
+  relative to supervisor startup. Independently enabled prerequisites honor
+  their own delay; a disabled prerequisite requested by `Requires` has no
+  independent delay. Manual start/restart bypasses the selected service's
+  autostart delay. Stop cancels pending starts and backoff.
+
+Dependencies govern startup, not lifetime: stopping a prerequisite does not
+stop already-running dependents, and cancelling a dependent does not stop
+prerequisites requested on its behalf. There is no readiness protocol or
+implicit timeout for a long-running prerequisite. While a service is waiting,
+`tdesvc status SERVICE` reports `wait_reason`; a failed prerequisite is named
+in `last`. The daemon's `state=ready` means IPC is ready, not that every
+service has started. The existing Bash command completion still applies.
 
 ## Desktop applications and tray proxy
 
@@ -344,8 +423,9 @@ MaxSize=5M
 KeepFiles=3
 ```
 
-- `Type` accepts `simple` (default) or `desktop`. `desktop` marks a graphical
-  application; it uses the same inherited TDE session environment.
+- `Type` accepts `simple` (default), `desktop` or `oneshot`. `desktop` marks a
+  graphical application; it uses the same inherited TDE session environment.
+  `oneshot` records successful completion instead of a running process.
 - `ExecStart` is required. Arguments support quotes and backslash escaping.
   There is no implicit shell expansion, globbing or pipeline syntax. Use an
   explicit `/bin/sh -c '...'` if you intentionally need shell behavior. `%h`
@@ -364,7 +444,8 @@ KeepFiles=3
 - `StopTimeout` is in seconds (1–30; default 5). SIGTERM goes to the entire
   process group, then SIGKILL after the timeout. A completed leader with live
   group members is cleaned up before the next start. Stdin is `/dev/null`.
-- `Autostart` defaults to false. Logging defaults to enabled, 5 MiB and three
+- `Requires` and `After` default to empty lists. `Autostart` defaults to false;
+  `AutostartDelay` defaults to 0 seconds. Logging defaults to enabled, 5 MiB and three
   rotated files. `MaxSize` accepts bytes or K/M/G suffixes, 1 KiB to 1 GiB.
   `KeepFiles` is the number of rotated logs (0–20). stdout/stderr are merged.
   Unknown settings and malformed files are rejected, not silently ignored.

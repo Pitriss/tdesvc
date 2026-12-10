@@ -41,9 +41,12 @@ List known services with their state, autostart setting, process ID, service
 type and tray mode.
 Possible states are
 .BR stopped ,
+.BR waiting ,
+.BR starting ,
 .BR running ,
 .BR stopping ,
 .BR backoff ,
+.BR completed ,
 .BR exited
 and
 .BR failed .
@@ -60,7 +63,8 @@ is used only when the supervisor was explicitly started with
 .I SERVICE
 Print the selected service's configured name and description, type, tray mode,
 tray icon, state, autostart setting, PID, process-group ID and last exit or
-supervisor event.
+supervisor event. Waiting services also report wait_reason, configured
+requires, after and autostart_delay.
 .TP
 .B start
 .I SERVICE
@@ -71,7 +75,8 @@ or
 .B list
 for the resulting state.  A service that is already running or stopping
 cannot be started again.  A manual start clears the automatic-restart
-rate-limit history.
+rate-limit history and bypasses an autostart delay. Starting a completed
+oneshot explicitly runs it again. Required prerequisites are requested.
 .TP
 .B stop
 .I SERVICE
@@ -79,7 +84,8 @@ Request that a service be stopped.  The supervisor sends SIGTERM to its
 process group and, after
 .B StopTimeout
 seconds, sends SIGKILL if the group remains.  A manual stop suppresses
-automatic restart.
+automatic restart and cancels pending starts. Stopping a completed oneshot
+clears its completion marker without undoing its effects.
 .TP
 .B restart
 .I SERVICE
@@ -102,7 +108,9 @@ Validate all service definitions and replace the supervisor's in-memory
 definitions.  No running process is restarted, and newly added autostart
 services are not started in the current session.  Updated settings take effect
 when the affected service next starts.  Removing a definition is rejected
-while that service is running, stopping or waiting for a restart.
+while that service is running, starting, stopping or waiting to start/restart.
+Unknown dependencies and cycles are rejected. Stop a pending service before
+changing its dependency lists. Removing a referenced definition is rejected.
 .TP
 .B new
 .I SERVICE
@@ -118,7 +126,8 @@ before starting the service.
 .B remove
 .I SERVICE
 Remove a service definition and its enable/disable override.  A reachable supervisor is required.  The service must not be running, stopping
-or awaiting a restart in that supervisor.
+or awaiting a start or restart in that supervisor. It must not be referenced
+by another definition.
 The definition is restored if the supervisor rejects the reload.  Existing
 logs are retained.  Because configuration is shared by displays, stop the
 service in every active session before removing it.

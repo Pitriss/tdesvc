@@ -21,6 +21,8 @@
 #include <tqcstring.h>
 #include <tqfont.h>
 #include <tqfiledialog.h>
+#include <tqinputdialog.h>
+#include <tqstringlist.h>
 #include <tqsyntaxhighlighter.h>
 #include <tqpixmap.h>
 #include <tqpalette.h>
@@ -67,6 +69,7 @@ static int formPage(const EditorField &f) {
     if(std::string(f.section)=="Tray")return 3;
     if(std::string(f.section)=="Session")return 4;
     if(std::string(f.section)=="Logging")return 5;
+    if(dependency_field(f.id()))return 6;
     if(f.kind==EditorKind::Environment)return 1;
     if(editor_prefix(f.key,"Restart") || std::string(f.key)=="StopTimeout")return 2;
     return 0;
@@ -85,9 +88,9 @@ ServiceDefinitionEditor::ServiceDefinitionEditor(TQWidget *parent,const std::str
     stack_=new TQWidgetStack(this);layout->addWidget(stack_,1);
     TQTabWidget *tabs=new TQTabWidget(stack_);
     stack_->addWidget(tabs,0);
-    const char *names[]={"General","Environment","Restart","Tray","Session","Logging"};
-    TQWidget *pages[6];TQVBoxLayout *pageLayouts[6];
-    for(int i=0;i<6;++i) {
+    const char *names[]={"General","Environment","Restart","Tray","Session","Logging","Dependencies"};
+    TQWidget *pages[7];TQVBoxLayout *pageLayouts[7];
+    for(int i=0;i<7;++i) {
         pages[i]=new TQWidget(tabs);pageLayouts[i]=new TQVBoxLayout(pages[i],8,6);
         tabs->addTab(pages[i],names[i]);
     }
@@ -112,6 +115,12 @@ ServiceDefinitionEditor::ServiceDefinitionEditor(TQWidget *parent,const std::str
             pageLayouts[p]->addWidget(plainLabel(qstr(f.help),page));pageLayouts[p]->addWidget(label);pageLayouts[p]->addWidget(field,1);
         } else {
             TQHBoxLayout *row=new TQHBoxLayout(pageLayouts[p],6);label->setMinimumWidth(140);row->addWidget(label);row->addWidget(field,1);
+            if(dependency_field(f.id())) {
+                auto *add=new TQPushButton("Add service...",page);add->setAutoDefault(false);row->addWidget(add);
+                if(f.id()=="Service.Requires")connect(add,TQ_SIGNAL(clicked()),this,TQ_SLOT(addRequired()));
+                else connect(add,TQ_SIGNAL(clicked()),this,TQ_SLOT(addAfter()));
+                TQToolTip::add(add,"Select another existing service by its identifier.");
+            }
             if(f.id()=="Service.ExecStart") {
                 auto *browse=new TQPushButton("Browse...",page);browse->setAutoDefault(false);row->addWidget(browse);
                 connect(browse,TQ_SIGNAL(clicked()),this,TQ_SLOT(browseProgram()));
@@ -129,7 +138,8 @@ ServiceDefinitionEditor::ServiceDefinitionEditor(TQWidget *parent,const std::str
     }
     pageLayouts[3]->addWidget(plainLabel("Proxy options are available for desktop services in proxy mode.\nChanging away from proxy removes its directives when saved.",pages[3]));
     pageLayouts[4]->addWidget(plainLabel("The existing Enable/Disable override takes precedence over this default.",pages[4]));
-    for(int i=0;i<6;++i)if(i!=1)pageLayouts[i]->addStretch(1);
+    pageLayouts[6]->addWidget(plainLabel("Requires starts missing prerequisites and waits for success.\nAfter only orders services that are already requested.\nOneshot prerequisites must finish with exit status 0.",pages[6]));
+    for(int i=0;i<7;++i)if(i!=1)pageLayouts[i]->addStretch(1);
 
     TQWidget *sourcePage=new TQWidget(stack_);stack_->addWidget(sourcePage,1);
     TQHBoxLayout *sourceLayout=new TQHBoxLayout(sourcePage,0,6);
@@ -222,6 +232,18 @@ void ServiceDefinitionEditor::updateTray() {
     updateIconPreview();
     for(const auto &f:editor_fields())if(proxy_only(f)){fields_.at(f.id())->setEnabled(proxy);labels_.at(f.id())->setEnabled(proxy);}
 }
+void ServiceDefinitionEditor::addDependency(const std::string &fieldId) {
+    try {
+        auto *field=static_cast<TQLineEdit*>(fields_.at(fieldId));
+        auto ids=dependency_ids(str(field->text()));TQStringList choices;
+        for(const auto &id:editor_service_ids(path_))if(std::find(ids.begin(),ids.end(),id)==ids.end())choices<<qstr(id);
+        if(choices.isEmpty()){showProblem("No additional services available.");return;}
+        bool ok=false;auto selected=TQInputDialog::getItem("Add dependency","Service identifier:",choices,0,false,&ok,this);
+        if(ok&&!selected.isEmpty()){ids.push_back(str(selected));field->setText(qstr(join_ids(ids)));showProblem("");}
+    }catch(const std::exception &e){showProblem(e.what());}
+}
+void ServiceDefinitionEditor::addRequired(){addDependency("Service.Requires");}
+void ServiceDefinitionEditor::addAfter(){addDependency("Service.After");}
 void ServiceDefinitionEditor::browseProgram() {
     auto *field=static_cast<TQLineEdit*>(fields_.at("Service.ExecStart"));
     try {
@@ -274,7 +296,7 @@ void ServiceDefinitionEditor::updateSuggestions() {
     std::string section;
     for(int i=0;i<para;++i){auto s=editor_section(str(source_->text(i)));if(!s.empty())section=s;}
     auto text=source_->text(para);
-    auto result=editor_suggestions(section,str(text),str(text.left(pos)).size());
+    auto result=editor_suggestions(section,str(text),str(text.left(pos)).size(),editor_service_ids(path_));
     suggestions_->clear();for(const auto &line:result.lines)suggestions_->insertItem(qstr(line));
     if(!result.lines.empty())suggestions_->setCurrentItem(0);
     help_->setText(qstr(result.help));insertButton_->setEnabled(!result.lines.empty());
@@ -292,6 +314,6 @@ void ServiceDefinitionEditor::insertSuggestion() {
     source_->insert(line);source_->setFocus();busy_=false;updateSuggestions();
 }
 void ServiceDefinitionEditor::saveDefinition() {
-    try {validate_editor_text(body(),path_);accept();}catch(const std::exception &e){showProblem(e.what());}
+    try {validate_editor_dependencies(body(),path_);accept();}catch(const std::exception &e){showProblem(e.what());}
 }
 #include "definition_editor.moc"

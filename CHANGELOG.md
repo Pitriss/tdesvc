@@ -5,6 +5,16 @@ source archive and the 17 incremental patches. Commit dates record the
 reconstruction, not the original development dates. Historical tags preserve
 the source states; they are not claims of historical CI runs.
 
+## Unreleased
+
+- Add `Type=oneshot`, successful `completed` state, and ordinary on-failure
+  restart handling for finite initialization commands.
+- Schedule `Requires` and `After` dependencies, validate the full graph before
+  startup/reload, and report waiting/failure reasons. Confirm exec before
+  releasing a foreground prerequisite.
+- Add `Session.AutostartDelay`, a dependency picker and service-ID source
+  completion in the shared GUI/KControl editor, documentation and tests.
+
 ## 0.6.2
 
 - Add WTFPL v2 license, GitHub Actions CI and release tooling.

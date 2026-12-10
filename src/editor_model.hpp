@@ -16,11 +16,13 @@ inline const std::vector<EditorField> &editor_fields() {
     static const std::vector<EditorField> fields={
         {"Service","Name","","Display name (defaults to the service identifier).",K::Text,{}},
         {"Service","Description","","Description of the service.",K::Text,{}},
-        {"Service","Type","simple","Process or desktop application.",K::Choice,{"simple","desktop"}},
+        {"Service","Type","simple","Foreground process, desktop application, or oneshot (complete on exit 0).",K::Choice,{"simple","desktop","oneshot"}},
+        {"Service","Requires","","Service identifiers, separated by spaces or commas. Start and wait for required services.",K::Text,{}},
+        {"Service","After","","Service identifiers, separated by spaces or commas. Wait for requested services; does not start them.",K::Text,{}},
         {"Service","ExecStart","","Required executable and arguments; shell-like quoting, no implicit shell.",K::Text,{}},
         {"Service","WorkingDirectory","%h","Working directory; %h is the session home.",K::Text,{}},
         {"Service","Environment","","One KEY=value per line. Repeated keys use the last value.",K::Environment,{}},
-        {"Service","Restart","no","Restart policy: never, on failure, or after any unexpected exit.",K::Choice,{"no","on-failure","always"}},
+        {"Service","Restart","no","Restart policy: never, on failure, or after any unexpected exit (always is not valid for oneshot).",K::Choice,{"no","on-failure","always"}},
         {"Service","RestartDelay","2","Delay before restart, in seconds (1-3600; default 2).",K::Number,{},1,3600},
         {"Service","RestartLimit","5","Restart attempts per interval (1-100; default 5).",K::Number,{},1,100},
         {"Service","RestartInterval","60","Rate-limit window in seconds (1-86400; default 60).",K::Number,{},1,86400},
@@ -34,6 +36,7 @@ inline const std::vector<EditorField> &editor_fields() {
         {"Tray","StartHidden","true","Hide the target window at startup. Proxy only; default true.",K::Boolean,{}},
         {"Tray","OnTop","false","Keep the window above others. Proxy only; default false.",K::Boolean,{}},
         {"Session","Autostart","false","Default at session startup; enable/disable overrides take precedence.",K::Boolean,{}},
+        {"Session","AutostartDelay","0","Seconds from supervisor startup, for enabled autostart services only (0-3600).",K::Number,{},0,3600},
         {"Logging","Enabled","true","Capture standard output and error (default true).",K::Boolean,{}},
         {"Logging","MaxSize","5M","Rotation size: 1K to 1G, or bytes; default 5M.",K::Text,{}},
         {"Logging","KeepFiles","3","Rotated log files (0-20; default 3).",K::Number,{},0,20}
@@ -53,6 +56,22 @@ inline std::string editor_section(const std::string &line) {
 inline void validate_editor_text(const std::string &body,const fs::path &path) {
     std::istringstream input(body); (void)parse_spec(input,path);
 }
+// Save validates the candidate together with its siblings, without modifying
+// any files. Form/source switching still permits incomplete dependency edits.
+inline void validate_editor_dependencies(const std::string &body,const fs::path &path) {
+    auto specs=read_specs(path.parent_path(),path);
+    std::istringstream input(body);specs[path.stem().string()]=parse_spec(input,path);
+    validate_dependencies(specs);
+}
+inline Strings editor_service_ids(const fs::path &path) {
+    Strings ids;std::error_code ec;
+    for(fs::directory_iterator it(path.parent_path(),ec),end;!ec&&it!=end;it.increment(ec)) {
+        const auto &p=it->path();auto id=p.stem().string();std::error_code file_error;
+        if(p.extension()==".service"&&p!=path&&it->is_regular_file(file_error)&&valid_name(id))ids.push_back(id);
+    }
+    std::sort(ids.begin(),ids.end());return ids;
+}
+inline bool dependency_field(const std::string &id) {return id=="Service.Requires"||id=="Service.After";}
 // Preserve comments, key order, repeated sections, and line endings. A form
 // edit rewrites only directives whose displayed values actually changed.
 class EditorDocument {
@@ -153,7 +172,7 @@ struct EditorSuggestions { Strings lines; std::string help; };
 inline bool editor_prefix(const std::string &s,const std::string &prefix){return s.compare(0,prefix.size(),prefix)==0;}
 // Suggestions are complete replacement lines. The user explicitly chooses one;
 // no executable is run and no arbitrary program argument is guessed.
-inline EditorSuggestions editor_suggestions(const std::string &section,const std::string &line,size_t caret) {
+inline EditorSuggestions editor_suggestions(const std::string &section,const std::string &line,size_t caret,const Strings &service_ids={}) {
     EditorSuggestions r;auto t=trim(line);auto prefix=trim(line.substr(0,std::min(caret,line.size())));
     size_t indent_len=line.find_first_not_of(" \t");if(indent_len==std::string::npos)indent_len=line.size();
     auto indent=line.substr(0,indent_len);
@@ -167,6 +186,23 @@ inline EditorSuggestions editor_suggestions(const std::string &section,const std
         auto f=editor_field(section,trim(line.substr(0,eq)));
         if(!f){r.help="Unknown key in this section.";return r;}
         r.help=f->help;
+        if(dependency_field(f->id())) {
+            // Complete the token at the caret, preserving all other IDs and
+            // separators, including tokens after the caret.
+            caret=std::min(caret,line.size());
+            size_t begin=caret,end=caret;
+            auto separator=[](char c){return c==','||c==' '||c=='\t';};
+            while(begin>eq+1&&!separator(line[begin-1]))--begin;
+            while(end<line.size()&&!separator(line[end]))++end;
+            auto p=line.substr(begin,caret-begin);
+            auto other=line.substr(eq+1,begin-eq-1)+" "+line.substr(end);
+            std::replace(other.begin(),other.end(),',',' ');
+            std::istringstream words(other);Strings used;std::string word;
+            while(words>>word)used.push_back(word);
+            for(const auto &id:service_ids)if(editor_prefix(id,p)&&std::find(used.begin(),used.end(),id)==used.end())
+                r.lines.push_back(line.substr(0,begin)+id+line.substr(end));
+            return r;
+        }
         auto p=trim(line.substr(eq+1,caret-eq-1));Strings vals=f->choices;
         if(f->kind==EditorKind::Boolean)vals={"true","false"};
         else if(vals.empty()&&*f->initial)vals={f->initial};

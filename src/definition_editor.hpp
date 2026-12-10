@@ -22,6 +22,8 @@ private slots:
     void updateTray();
     void detectWindow();
     void browseProgram();
+    void addRequired();
+    void addAfter();
     void chooseIcon();
     void updateIconPreview();
     void updateSuggestions();
@@ -42,6 +44,7 @@ private:
     TQPushButton *iconButton_;
     TQLabel *iconPreview_;
     bool form_=false, busy_=false;
+    void addDependency(const std::string &fieldId);
     void loadForm(const std::string &body);
     void loadSource(const std::string &body);
     void setMode(bool form);

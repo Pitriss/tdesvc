@@ -80,8 +80,8 @@ does not become ready, inspect that file.
 Request shutdown of the current-display supervisor, wait for the old daemon
 lock to be released (up to 40 seconds), then start the supervisor again.
 If it is already stopping, wait for that shutdown; if no supervisor is
-running, simply start one. Only services enabled for autostart are started
-again automatically. This operation is useful after a package upgrade.
+running, simply start one. Services enabled for autostart and their required
+prerequisites are started again automatically. This operation is useful after a package upgrade.
 .PP
 Both start and restart refuse a session in the saving state and fail rather
 than removing the lock or killing an unresponsive daemon. They use

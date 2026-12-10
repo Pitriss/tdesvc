@@ -2,7 +2,7 @@
 .SH NAME
 tde-services.service \- service definition format for tde-services
 .SH DESCRIPTION
-A service definition describes one foreground process or desktop application
+A service definition describes one foreground process, desktop application or one-shot command
 supervised by
 .BR tde-servicesd (8).
 Definitions are plain-text files with the
@@ -42,10 +42,38 @@ Optional descriptive text.  Defaults to an empty string.
 .B Type
 Service type. Accepted values are
 .B simple
-(the default) and
-.B desktop .
-The latter marks a graphical application running in the inherited TDE session.
+(the default),
+.B desktop
+and
+.BR oneshot .
+Desktop marks a graphical application running in the inherited TDE session.
 It does not change the process model or detach the application from the session.
+A oneshot command enters the completed state after exit status zero and
+process-group cleanup. Nonzero exit or signal termination is a failure.
+Completed has no PID; it remains satisfied for dependencies until explicitly
+stopped or started again, or until the supervisor restarts. Stop clears the
+completion marker without undoing the command's effects. Restart=always is
+invalid for oneshot; no and on-failure are supported.
+.TP
+.B Requires
+Whitespace- or comma-separated service identifiers (the filenames without
+.service). Default: empty. Starting a service also requests its prerequisites,
+even if their autostart is disabled. A foreground prerequisite must successfully
+exec and be running; a oneshot prerequisite must complete successfully.
+This does not imply application-specific readiness. A dependent fails without
+starting if a prerequisite fails permanently or is stopped while it is waiting.
+Already-running or completed prerequisites are reused. Dependencies do not
+cascade stops to already-started services.
+.TP
+.B After
+Whitespace- or comma-separated service identifiers. Default: empty. Order
+this service after other services whose starts are already pending (including
+oneshot completion and delayed starts/restarts). Does not request another
+service or require its success. Unrequested or terminal services do not block.
+All referenced identifiers must exist. Duplicate identifiers in a list,
+self-references and cycles across Requires and After are rejected at startup
+and reload. Stop a service with a pending start/restart before changing its
+dependency lists. Cancelling a dependent does not cancel its prerequisites.
 .TP
 .B ExecStart
 Required command and argument list.  The first word is the executable; the
@@ -208,6 +236,14 @@ Default: false.  A per-service enable/disable override takes precedence over
 this value.  Changing this setting and reloading definitions does not start a
 new service in the current session; it is considered at the next supervisor
 startup.
+.TP
+.B AutostartDelay
+Earliest automatic start time, in seconds since supervisor startup.
+Range: 0 to 3600. Default: 0. Applies to services enabled for autostart;
+disabled services requested as prerequisites have no independent delay.
+Manual start or restart bypasses the selected service's delay. Dependencies
+must still be satisfied. Stop cancels a pending start. No application-specific
+readiness or implicit prerequisite timeout is provided.
 .SS [Logging]
 .TP
 .B Enabled
@@ -309,7 +345,7 @@ After creating or editing a definition, run
 for the running supervisor to validate and load it.  Reload does not restart a
 running process; new settings apply the next time that service starts.  A
 service definition cannot be removed by reload while its service is running,
-stopping or in restart backoff.  Use
+stopping, waiting to start or in restart backoff.  Use
 .B tdesvc stop
 first.  Enable/disable overrides are stored separately from the definition.
 .SH SEE ALSO

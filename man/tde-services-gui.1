@@ -34,7 +34,8 @@ creates the same disabled no-op service skeleton as
 .BR "tdesvc new" .
 .B Edit
 opens a service definition editor with Form and Source text modes.  The form
-covers General, Environment, Restart, Tray, Session and Logging, and preserves
+covers General, Environment, Restart, Tray, Session, Logging and Dependencies,
+and preserves
 untouched directives, comments and ordering.  Switching to the form requires
 valid INI; invalid source text is retained for correction.  Proxy-only tray
 controls are disabled outside proxy mode; switching away from proxy mode
@@ -52,7 +53,11 @@ click it to insert it.  The editor does not guess the target program's command
 line arguments. Syntax highlighting distinguishes section headers, comments,
 known and unknown directives without changing the saved text. The General
 page has a Browse button which replaces the executable while preserving
-arguments. The Tray page has a native TDE icon chooser and preview.
+arguments. The Tray page has a native TDE icon chooser and preview. The Dependencies page
+provides editable Requires/After lists and buttons to select existing services.
+Source suggestions complete existing service identifiers. The Session page
+includes the autostart delay. The editor validates the dependency graph before
+saving; missing references and cycles are refused.
 .PP
 .B Duplicate...
 opens a copy under a new identifier and display name. The
