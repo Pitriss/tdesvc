@@ -5,7 +5,7 @@ source archive and the 17 incremental patches. Commit dates record the
 reconstruction, not the original development dates. Historical tags preserve
 the source states; they are not claims of historical CI runs.
 
-## Unreleased
+## 0.7.0
 
 - Add `Type=oneshot`, successful `completed` state, and ordinary on-failure
   restart handling for finite initialization commands.
